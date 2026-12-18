@@ -1,0 +1,115 @@
+name: Check Wisp Preview in-place upgrade
+on:
+  push:
+    branches: ['build/preview-graphite-8']
+    paths: ['.github/workflows/preview-smoke.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50413149916
+          name: Wisp-Preview-unsigned
+      - name: Prepare local emulator upgrade pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.5/WispVPN_Preview_2.3.11-wisp.5_arm64-v8a.apk -o old.apk
+          echo '35352597334149a915f33847da33cbcebeeea411213054919b90e988bd7491c2  old.apk' | sha256sum -c -
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager 'build-tools;37.0.0' 'emulator' 'system-images;android-34;google_apis;x86_64' >/dev/null
+          SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          # Both emulator-only copies use the same disposable identity.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ui.jks" -storepass android -keypass android -alias ui -dname CN=Emulator -keyalg RSA -validity 2
+          for f in old Wisp-Preview-unsigned; do
+            "$SIGN" sign --ks "$RUNNER_TEMP/ui.jks" --ks-pass pass:android --out "$f-test.apk" "$f.apk"
+            "$SIGN" verify "$f-test.apk"
+          done
+          echo no | avdmanager create avd -n ui -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
+          mkdir reports
+          emulator -avd ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 >reports/emulator.log 2>&1 &
+          trap 'adb logcat -d -b crash >reports/crash.txt || true; adb emu kill || true' EXIT
+          timeout 200 adb wait-for-device
+          timeout 220 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell wm size 1080x2340
+          adb shell wm density 450
+          adb shell getprop ro.product.cpu.abilist
+          adb install -g old-test.apk
+          python3 - <<'PY'
+          import subprocess as sp, time, xml.etree.ElementTree as ET, re, pathlib
+          pkg='com.wispvpn.preview'
+          run=lambda *args:sp.check_output(['adb',*args],timeout=35)
+          sh=lambda *args:run('shell',*args).decode().strip()
+          def launch():
+              sh('am','start','-W','-n',pkg+'/com.v2ray.ang.ui.main.MainActivity')
+              time.sleep(3)
+          def screen(name):
+              pathlib.Path('reports/'+name+'.png').write_bytes(run('exec-out','screencap','-p'))
+          def locate(label, tap=True):
+              for _ in range(5):
+                  sh('uiautomator','dump','/sdcard/tree.xml')
+                  xml=sh('cat','/sdcard/tree.xml')
+                  if not xml.startswith('<'): time.sleep(1); continue
+                  pathlib.Path('reports/last.xml').write_text(xml)
+                  for node in ET.fromstring(xml).iter('node'):
+                      if label in [node.get('text'),node.get('content-desc')]:
+                          if tap:
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                              time.sleep(1)
+                          print('OK',label,flush=True)
+                          return node
+                  time.sleep(1)
+              screen('failed')
+              raise RuntimeError(label)
+          launch()
+          locate('Settings')
+          locate('Appearance')
+          locate('Dark')
+          time.sleep(2)
+          sh('am','force-stop',pkg)
+          print(run('install','-r','-g','Wisp-Preview-unsigned-test.apk'))
+          assert 'versionCode=4000758' in sh('dumpsys','package',pkg)
+          launch()
+          locate('Test connection',False)
+          screen('home')
+          locate('Appearance')
+          locate('Accent',False)
+          screen('palette')
+          dark=locate('Dark',False)
+          print('Dark preference after update',dark.get('selected'),dark.get('checked'))
+          locate('Done')
+          for tab,label in [('Servers','Manage subscriptions'),('Apps','Selected apps'),('Settings','Updates')]:
+              locate(tab)
+              locate(label,False)
+              screen(tab)
+          assert 'Appearance' not in pathlib.Path('reports/last.xml').read_text()
+          locate('Home')
+          locate('Appearance')
+          locate('Violet')
+          locate('Light')
+          locate('Done')
+          time.sleep(2)
+          sh('am','force-stop',pkg)
+          launch()
+          locate('Test connection',False)
+          screen('light')
+          locate('Appearance')
+          locate('Violet',False)
+          screen('changed')
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-emulator
+          path: reports/
+          retention-days: 3
