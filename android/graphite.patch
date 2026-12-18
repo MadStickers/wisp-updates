@@ -5349,10 +5349,10 @@ index 3886628..9599bb3 100644
  - Updates are checked in the background after main initialization. A new version
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
 new file mode 100755
-index 0000000..ae3dc85
+index 0000000..743a959
 --- /dev/null
 +++ b/WispVPN/build-graphite.sh
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,61 @@
 +#!/usr/bin/env bash
 +# Main Preview release build. No signing credentials required. Runs inside a disposable copy to preserve the source and local settings.
 +set -euo pipefail
@@ -5360,7 +5360,7 @@ index 0000000..ae3dc85
 +: "${ANDROID_HOME:?Set ANDROID_HOME to an Android SDK with API 37 and both required NDKs}"
 +export NDK_HOME="${NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}"
 +export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/29.0.14206865}"
-+for tool in java go python3 unzip; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
++for tool in java go python3 unzip curl; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
 +test -x "$NDK_HOME/ndk-build" && test -d "$ANDROID_NDK_HOME" || { echo "Missing NDK(s)" >&2; exit 1; }
 +dest="$PWD/graphite-output"
 +work="$(mktemp -d)"
@@ -5368,6 +5368,15 @@ index 0000000..ae3dc85
 +mkdir -p "$dest"
 +cp -a AndroidLibXrayLite hev-socks5-tunnel V2rayNG compile-hevtun.sh "$work/"
 +cd "$work"
++# Keep all three routing datasets byte-identical to the deployed Preview APK.
++# The public source snapshot includes only two and their contents differ.
++curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
++  https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.5/WispVPN_Preview_2.3.11-wisp.5_arm64-v8a.apk \
++  -o preview5.apk
++echo "35352597334149a915f33847da33cbcebeeea411213054919b90e988bd7491c2  preview5.apk" | sha256sum -c -
++for db in geoip.dat geosite.dat geoip-only-cn-private.dat; do
++  unzip -p preview5.apk "assets/$db" > "AndroidLibXrayLite/assets/$db"
++done
 +bash compile-hevtun.sh
 +mkdir -p V2rayNG/app/libs
 +cp -R libs/. V2rayNG/app/libs/
@@ -5399,6 +5408,9 @@ index 0000000..ae3dc85
 +grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
 +for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
 +  unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
++done
++for db in geoip.dat geosite.dat geoip-only-cn-private.dat; do
++  unzip -p "$apk" "assets/$db" | cmp - "$work/AndroidLibXrayLite/assets/$db"
 +done
 +cp "$apk" "$dest/Wisp-Preview-unsigned.apk"
 +(cd "$dest" && sha256sum Wisp-Preview-unsigned.apk > SHA256SUMS)
