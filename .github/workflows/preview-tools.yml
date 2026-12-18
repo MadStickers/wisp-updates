@@ -1,0 +1,44 @@
+name: Prepare offline Preview signing tools
+on:
+  push:
+    branches: ['build/preview-graphite-8']
+    paths: ['.github/workflows/preview-tools.yml']
+permissions: {}
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch Debian apksigner packages and signed index for offline validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir packages
+          cd packages
+          python3 - <<'PY'
+          from pathlib import Path
+          import urllib.request, lzma, re, hashlib
+          def download(file, url, digest=None):
+              data=urllib.request.urlopen("https://deb.debian.org/debian/"+url, timeout=90).read()
+              if digest and hashlib.sha256(data).hexdigest()!=digest: raise ValueError("Checksum mismatch")
+              Path(file).write_bytes(data)
+              return data
+          base='dists/trixie/'
+          index='main/binary-amd64/Packages.xz'
+          release=download("InRelease",base+"InRelease").decode()
+          checksum=re.search(r"^ ([a-f0-9]{64}) +[0-9]+ "+re.escape(index)+r"$",release,re.M)[1]
+          packages=download('Packages.xz',base+index,checksum)
+          for name in ['apksigner','libapksig-java']:
+              record=lzma.decompress(packages).decode().split('Package: '+name+'\n',1)[1].split('\n\n',1)[0]
+              file=re.search(r'^Filename: (pool/[^\n]+\.deb)$',record,re.M)[1]
+              digest=re.search(r'^SHA256: ([a-f0-9]{64})$',record,re.M)[1]
+              download(name+'.deb',file,digest)
+              print(file,digest)
+          PY
+      - name: Save public tools for offline signing
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-offline-tools
+          path: packages/
+          retention-days: 1
+          if-no-files-found: error
