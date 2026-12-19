@@ -1,5 +1,5 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..b268932 100644
+index 91eae46..91b728a 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
 @@ -13,8 +13,8 @@ android {
@@ -8,8 +8,8 @@ index 91eae46..b268932 100644
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 763
-+        versionName = "2.3.11-wisp.13"
++        versionCode = 764
++        versionName = "2.3.11-wisp.14"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
@@ -27,6 +27,88 @@ index 8799e3e..e49cbf6 100644
          android:label="@string/app_name"
          android:networkSecurityConfig="@xml/network_security_config"
          android:supportsRtl="true"
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt
+index 7aba0c1..5d06c16 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt
+@@ -349,7 +349,8 @@ object CoreServiceManager {
+             }
+ 
+             ensureActive()
+-            val endpoint = if (time >= 0) SpeedtestManager.getRemoteIPInfo() else null
++            // Background connectivity checks do not request IP geolocation.
++            val endpoint = if (time >= 0 && !requestId.startsWith("auto:")) SpeedtestManager.getRemoteIPInfo() else null
+             val result = ConnectionTestResult(
+                 delayMillis = time,
+                 errorMessage = errorStr,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt
+index b752328..18670e0 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt
+@@ -55,6 +55,7 @@ class WispUpdateActivity : BaseComponentActivity() {
+         super.onCreate(savedInstanceState)
+         lifecycleScope.launch {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
++                launch { viewModel.viewModelEvent.collect { if (it == com.v2ray.ang.ui.base.BaseViewModelEvent.FinishActivity) finish() } }
+                 viewModel.installRequests.collect { launchInstaller(it) }
+             }
+         }
+@@ -85,12 +86,12 @@ class WispUpdateActivity : BaseComponentActivity() {
+     @Composable
+     override fun ScreenContent() {
+         val state by viewModel.state.collectAsStateWithLifecycle()
+-        WispUpdateScreen(state, viewModel::onAction, onBack = { finish() })
++        WispUpdateScreen(state, viewModel::onAction, viewModel::skipVersion, onBack = { finish() })
+     }
+ }
+ 
+ @Composable
+-private fun WispUpdateScreen(state: WispUpdateUiState, onAction: (WispUpdateAction) -> Unit, onBack: () -> Unit) {
++private fun WispUpdateScreen(state: WispUpdateUiState, onAction: (WispUpdateAction) -> Unit, skip: () -> Unit, onBack: () -> Unit) {
+     val busy = state.phase in setOf(WispUpdatePhase.CHECKING, WispUpdatePhase.DOWNLOADING, WispUpdatePhase.VERIFYING)
+     WispScaffold(title = stringResource(R.string.wisp_updates), onBackClick = onBack,
+         isLoading = state.phase == WispUpdatePhase.CHECKING || state.phase == WispUpdatePhase.VERIFYING) { padding ->
+@@ -134,6 +135,10 @@ private fun WispUpdateScreen(state: WispUpdateUiState, onAction: (WispUpdateActi
+                         onAction(WispUpdateAction.Download)
+                     }
+             }
++            if (state.phase == WispUpdatePhase.AVAILABLE) {
++                GraphButton(stringResource(R.string.wisp_later), Modifier.fillMaxWidth(), onClick = onBack)
++                androidx.compose.material3.TextButton(onClick = skip) { Text(stringResource(R.string.wisp_skip)) }
++            }
+             if (state.phase == WispUpdatePhase.DOWNLOADING) {
+                 GraphButton(stringResource(R.string.action_cancel), Modifier.fillMaxWidth()) {
+                     onAction(WispUpdateAction.CancelDownload)
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateViewModel.kt
+index 0301f03..1d558ee 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateViewModel.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateViewModel.kt
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.checkupdate
+ 
++import com.v2ray.ang.update.WispUpdateAlerts
+ import android.app.Application
+ import androidx.lifecycle.viewModelScope
+ import com.v2ray.ang.AppConfig
+@@ -70,6 +71,18 @@ class WispUpdateViewModel @JvmOverloads constructor(
+         }
+     }
+ 
++    fun skipVersion() {
++        val release = _state.value.release ?: return
++        if (busy() || release.versionCode <= _state.value.installedVersion) return
++        viewModelScope.launch {
++            try {
++                kotlinx.coroutines.withContext(ioDispatcher) { WispUpdateAlerts.skip(app, release.versionCode) }
++                finishActivity()
++            } catch (e: CancellationException) { throw e }
++            catch (e: Exception) { failed(e) }
++        }
++    }
++
+     private fun busy() = _state.value.phase in setOf(WispUpdatePhase.CHECKING, WispUpdatePhase.DOWNLOADING, WispUpdatePhase.VERIFYING)
+ 
+     private fun check() {
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
 index fbece27..a4c9322 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
@@ -149,11 +231,110 @@ index 98d6841..90ef04f 100644
      SettingsItemRow(
          icon = icon,
          title = title,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SnackBar.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SnackBar.kt
+index 98be4ce..18b0bc1 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SnackBar.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SnackBar.kt
+@@ -1,5 +1,15 @@
+ package com.v2ray.ang.ui.compose
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.imePadding
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.Icon
++import androidx.compose.ui.res.painterResource
++import com.v2ray.ang.R
++import com.v2ray.ang.ui.main.GraphiteTheme
++import com.v2ray.ang.ui.main.LocalGraph
++import com.v2ray.ang.ui.main.relief
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxWithConstraints
+@@ -175,44 +185,23 @@ fun AppSnackbarHost(
+         ) { data ->
+             val type = (data.visuals as? AppSnackbarVisuals)?.type ?: ToastType.NORMAL
+ 
+-            val isDark = LocalDarkTheme.current
+-            val bgColor = when (type) {
+-                ToastType.NORMAL -> if (isDark) toastNormalBgDark else toastNormalBgLight
+-                ToastType.SUCCESS -> toastSuccessBg
+-                ToastType.ERROR -> toastErrorBg
+-                ToastType.INFO -> toastInfoBg
+-            }
+-
+-            Box(
+-                modifier = Modifier
+-                    .fillMaxSize()
+-                    .padding(bottom = ToastBottomOffset + navigationBarHeight),
+-                contentAlignment = Alignment.BottomCenter
+-            ) {
+-                Surface(
+-                    modifier = Modifier
+-                        .wrapContentWidth()
+-                        .widthIn(max = maxSnackbarWidth),
+-                    shape = RoundedCornerShape(ToastCornerRadius),
+-                    color = bgColor,
+-                    shadowElevation = 0.dp,
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(
+-                            horizontal = ToastHorizontalPad,
+-                            vertical = ToastVerticalPad
+-                        ),
+-                        horizontalArrangement = Arrangement.Center,
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Text(
+-                            text = data.visuals.message,
+-                            color = toastTextColor,
+-                            fontSize = 14.sp,
+-                            maxLines = ToastMaxLines,
+-                            overflow = TextOverflow.Ellipsis,
+-                            modifier = Modifier.wrapContentWidth()
+-                        )
++            GraphiteTheme {
++                val g = LocalGraph.current
++                val icon = when (type) {
++                    ToastType.SUCCESS -> R.drawable.ic_graph_ok
++                    ToastType.ERROR -> R.drawable.ic_graph_close
++                    ToastType.INFO, ToastType.NORMAL -> R.drawable.ic_graph_info
++                }
++                val shape = RoundedCornerShape(22.dp)
++                Box(Modifier.fillMaxSize().imePadding().padding(bottom = ToastBottomOffset + navigationBarHeight),
++                    contentAlignment = Alignment.BottomCenter) {
++                    Row(Modifier.widthIn(max = maxSnackbarWidth).relief(g, shape, small = true)
++                        .background(g.panel, shape).padding(horizontal = ToastHorizontalPad, vertical = ToastVerticalPad),
++                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = if (type == ToastType.ERROR)
++                            if (g.dark) Color(0xFFFF898F) else Color(0xFFB82541) else g.ink)
++                        Text(data.visuals.message, Modifier.weight(1f, fill = false), color = g.text,
++                            fontSize = 14.sp, maxLines = ToastMaxLines, overflow = TextOverflow.Ellipsis)
+                     }
+                 }
+             }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
-index b0f98ed..f42fbc5 100644
+index b0f98ed..d7f2628 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
-@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
+@@ -1,5 +1,16 @@
+ package com.v2ray.ang.ui.main
+ 
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.interaction.collectIsDraggedAsState
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.focus.onFocusChanged
++import androidx.compose.ui.platform.LocalFocusManager
++import androidx.compose.ui.platform.LocalSoftwareKeyboardController
++import androidx.activity.compose.BackHandler
++import androidx.compose.ui.graphics.Color
++import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
+@@ -7,6 +18,9 @@ import androidx.compose.foundation.layout.*
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
  import androidx.compose.foundation.selection.toggleable
@@ -163,16 +344,18 @@ index b0f98ed..f42fbc5 100644
  import androidx.compose.foundation.shape.CircleShape
  import androidx.compose.foundation.shape.RoundedCornerShape
  import androidx.compose.material3.*
-@@ -33,7 +36,7 @@ internal fun wispAppViaVpn(enabled: Boolean, bypass: Boolean, empty: Boolean, me
+@@ -32,8 +46,9 @@ import com.v2ray.ang.util.AppIconFetcher
+ internal fun wispAppViaVpn(enabled: Boolean, bypass: Boolean, empty: Boolean, member: Boolean) =
      !enabled || empty || member != bypass
  
++@OptIn(ExperimentalFoundationApi::class)
  @Composable
 -internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
 +internal fun GraphApps(model: PerAppProxyViewModel) {
      val apps by model.displayedApps.collectAsStateWithLifecycle()
      val enabled by model.perAppProxyEnabled.collectAsStateWithLifecycle()
      val bypass by model.bypassApps.collectAsStateWithLifecycle()
-@@ -45,33 +48,51 @@ internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
+@@ -45,33 +60,98 @@ internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
      var query by rememberSaveable { mutableStateOf("") }
      LaunchedEffect(model) {
          model.reloadRules()
@@ -181,10 +364,10 @@ index b0f98ed..f42fbc5 100644
      }
 +    LaunchedEffect(enabled) { if (enabled) model.loadApps(context) }
      LaunchedEffect(query) { model.filterApps(query) }
-     val visible = remember(apps) { apps.filterNot { it.packageName == AppConfig.ANG_PACKAGE } }
-     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(),
-         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-         verticalArrangement = Arrangement.spacedBy(13.dp)) {
+-    val visible = remember(apps) { apps.filterNot { it.packageName == AppConfig.ANG_PACKAGE } }
+-    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(),
+-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+-        verticalArrangement = Arrangement.spacedBy(13.dp)) {
 -        item("search") {
 -            Row(verticalAlignment = Alignment.CenterVertically,
 -                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -193,7 +376,37 @@ index b0f98ed..f42fbc5 100644
 -                    label = { Text(stringResource(R.string.menu_item_search)) },
 -                    leadingIcon = { Icon(painterResource(R.drawable.ic_search_24dp), null, tint = g.ink) })
 -                GraphTool(R.drawable.ic_more_vert_24dp, stringResource(R.string.acc_more), more)
-+        item("mode") {
++    var onlyMarked by rememberSaveable { mutableStateOf(false) }
++    var searching by rememberSaveable { mutableStateOf(false) }
++    val focus = LocalFocusManager.current
++    val keyboard = LocalSoftwareKeyboardController.current
++    val normal = rememberLazyListState()
++    val filtered = rememberLazyListState()
++    val list = if (searching) filtered else normal
++    val dragging by list.interactionSource.collectIsDraggedAsState()
++    fun endSearch() {
++        focus.clearFocus()
++        keyboard?.hide()
++        query = ""
++        searching = false
++    }
++    BackHandler(enabled = searching) { endSearch() }
++    LaunchedEffect(dragging) {
++        if (dragging && searching) {
++            keyboard?.hide()
++            focus.clearFocus()
++        }
++    }
++    LaunchedEffect(query, onlyMarked) {
++        if (searching) filtered.scrollToItem(0)
++    }
++    val visible = remember(apps, onlyMarked, selected) {
++        apps.filter { it.packageName != AppConfig.ANG_PACKAGE && (!onlyMarked || it.packageName in selected) }
++    }
++    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(), state = list,
++        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
++        verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        if (!searching || !enabled) item("mode") {
 +            val current = VpnAppMode.from(enabled, bypass)
 +            Column(Modifier.fillMaxWidth().relief(g).selectableGroup().padding(6.dp)) {
 +                VpnAppMode.entries.forEach { mode ->
@@ -205,7 +418,7 @@ index b0f98ed..f42fbc5 100644
 +                    val active = current == mode
 +                    val shape = RoundedCornerShape(16.dp)
 +                    Row(Modifier.fillMaxWidth().then(if (active) Modifier.relief(g, shape, inset = true) else Modifier)
-+                        .clip(shape).selectable(active, role = Role.RadioButton, onClick = { model.setVpnMode(mode) })
++                        .clip(shape).selectable(active, role = Role.RadioButton, onClick = { onlyMarked = false; model.setVpnMode(mode) })
 +                        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
 +                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                        RadioButton(selected = active, onClick = null,
@@ -215,12 +428,13 @@ index b0f98ed..f42fbc5 100644
 +                }
              }
          }
-+        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
-+        if (!enabled) return@LazyColumn
-         item("policy") {
+-        item("policy") {
 -            GraphSwitch(stringResource(R.string.wisp_apps_mode_selected),
 -                stringResource(if (enabled) R.string.wisp_apps_intro else R.string.wisp_apps_mode_all),
 -                enabled, true) { model.setRuleMode(false, it) }
++        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
++        if (!enabled) return@LazyColumn
++        if (!searching) item("policy") {
 +            Text(stringResource(when {
 +                selected.isEmpty() -> R.string.graph_empty_rule
 +                bypass -> R.string.graph_except_vpn
@@ -230,16 +444,49 @@ index b0f98ed..f42fbc5 100644
 -        if (enabled) item("bypass") {
 -            GraphSwitch(stringResource(R.string.wisp_apps_bypass), stringResource(R.string.wisp_apps_bypass_hint),
 -                bypass, true) { model.setRuleMode(true, it) }
-+        item("search") {
-+            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp),
-+                label = { Text(stringResource(R.string.menu_item_search)) },
-+                leadingIcon = { Icon(painterResource(R.drawable.ic_search_24dp), null, tint = g.ink) })
++        stickyHeader(key = "search") {
++            val shape = RoundedCornerShape(18.dp)
++            Row(Modifier.fillMaxWidth().background(g.mid, shape).relief(g, shape, inset = true),
++                verticalAlignment = Alignment.CenterVertically) {
++                TextField(value = query, onValueChange = { query = it; searching = true }, singleLine = true,
++                    modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) searching = true },
++                    placeholder = { Text(stringResource(R.string.menu_item_search)) },
++                    leadingIcon = { Icon(painterResource(R.drawable.ic_search_24dp), null, tint = g.ink) },
++                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
++                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
++                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
++                        unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
++                        unfocusedIndicatorColor = Color.Transparent))
++                if (searching) IconButton(onClick = { endSearch() }) {
++                    Icon(painterResource(R.drawable.ic_graph_close), stringResource(R.string.logcat_clear), tint = g.ink)
++                } else {
++                    Row(Modifier.clip(shape).toggleable(onlyMarked, role = Role.Checkbox) { onlyMarked = it }
++                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
++                        verticalAlignment = Alignment.CenterVertically) {
++                        val tint = if (onlyMarked) g.ink else g.sub
++                        Icon(painterResource(R.drawable.ic_graph_ok), stringResource(R.string.wisp_apps_mode_selected),
++                            Modifier.size(18.dp), tint = tint)
++                        Text(selected.size.toString(), Modifier.padding(start = 4.dp), color = tint)
++                    }
++                }
++            }
          }
 -        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
          if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
          if (visible.isEmpty() && !loading) item("empty") {
              Text(stringResource(R.string.graph_no_apps), color = g.sub)
+@@ -104,7 +184,10 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
+             AsyncImage(model = image, contentDescription = null, modifier = Modifier.size(34.dp),
+                 error = painterResource(R.drawable.ic_image_24dp))
+         }
+-        GraphLabel(name, hint, Modifier.weight(1f), compact = true)
++        Column(Modifier.weight(1f)) {
++            Text(name, color = g.text, style = MaterialTheme.typography.titleSmall)
++            Text(hint, color = g.sub, style = MaterialTheme.typography.bodySmall)
++        }
+         val travel by animateDpAsState(if (checked) 20.dp else 0.dp, tween(220), label = "Switch")
+         Box(Modifier.size(46.dp, 26.dp).relief(g, CircleShape, inset = true)
+             .background(g.accent.base.copy(alpha = if (enabled && checked) .26f else 0f), CircleShape)
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphDetails.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphDetails.kt
 new file mode 100644
 index 0000000..fb88f47
@@ -419,7 +666,7 @@ index 3990b39..763df9f 100644
 +        .innerShadow(shape, Shadow(radius = 1.dp, color = Color(0x22000000), offset = DpOffset((-1).dp, (-1).dp)))
  }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
-index a469d38..9634ef9 100644
+index a469d38..860bbaf 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
 @@ -14,6 +14,8 @@ import androidx.compose.runtime.*
@@ -451,8 +698,12 @@ index a469d38..9634ef9 100644
                  .background(g.accent.base, CircleShape).border(2.dp, g.mid, CircleShape))
          }
      }
-@@ -95,8 +99,8 @@ internal fun GraphHeader(page: String, about: () -> Unit, appearance: () -> Unit
- internal fun GraphNav(page: String, choose: (String) -> Unit) {
+@@ -92,11 +96,11 @@ internal fun GraphHeader(page: String, about: () -> Unit, appearance: () -> Unit
+ }
+ 
+ @Composable
+-internal fun GraphNav(page: String, choose: (String) -> Unit) {
++internal fun GraphNav(page: String, updateAvailable: Boolean, choose: (String) -> Unit) {
      val g = LocalGraph.current
      Row(Modifier.navigationBarsPadding().widthIn(max = 640.dp).fillMaxWidth()
 -        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp)
@@ -462,7 +713,7 @@ index a469d38..9634ef9 100644
          listOf(
              Triple("home", R.string.wisp_home, R.drawable.ic_graph_home),
              Triple("servers", R.string.wisp_servers, R.drawable.ic_graph_place),
-@@ -110,7 +114,10 @@ internal fun GraphNav(page: String, choose: (String) -> Unit) {
+@@ -110,7 +114,15 @@ internal fun GraphNav(page: String, choose: (String) -> Unit) {
                  horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                  Box(Modifier.size(36.dp).then(if (current) Modifier.relief(g, CircleShape, small = true)
                      else Modifier), contentAlignment = Alignment.Center) {
@@ -471,14 +722,46 @@ index a469d38..9634ef9 100644
 +                        Modifier.background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(
 +                            g.accent.base.copy(alpha = .14f), androidx.compose.ui.graphics.Color.Transparent)))
 +                        else Modifier), tint = tint)
++                    if (id == "menu" && updateAvailable) {
++                        val hint = stringResource(R.string.wisp_update_available)
++                        Box(Modifier.align(Alignment.TopEnd).size(9.dp).background(g.accent.base, CircleShape)
++                            .semantics { contentDescription = hint })
++                    }
                  }
                  Text(stringResource(title), fontSize = 11.sp, lineHeight = 16.sp, color = tint,
                      fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
-index cec0d0a..8d4c203 100644
+index cec0d0a..d650a24 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
-@@ -106,14 +106,7 @@ class MainActivity : HelperBaseComponentActivity() {
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.main
+ 
++import com.v2ray.ang.update.WispUpdateAlerts
+ import android.content.Intent
+ import android.net.VpnService
+ import android.os.Build
+@@ -97,23 +98,27 @@ class MainActivity : HelperBaseComponentActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         mainViewModel.onAction(MainAction.Initialize)
++        mainViewModel.checkReleaseNotes()
++        try {
++            WispUpdateAlerts.schedule(applicationContext)
++        } catch (e: RuntimeException) {
++            com.v2ray.ang.util.LogUtil.e(com.v2ray.ang.AppConfig.TAG, "Update schedule unavailable", e)
++        }
+ 
+         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
+     }
+ 
++    override fun onResume() {
++        super.onResume()
++        mainViewModel.readCachedOffer()
++    }
++
+     @Composable
+     override fun ScreenContent() {
          BackHandler { moveTaskToBack(false) }
          WispScreen(
              mainViewModel = mainViewModel,
@@ -494,6 +777,21 @@ index cec0d0a..8d4c203 100644
              onLeaveApps = {
                  lifecycleScope.launch {
                      appsModel.value.awaitRules()
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainRepository.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainRepository.kt
+index 3ab22d5..695c29b 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainRepository.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainRepository.kt
+@@ -47,9 +47,7 @@ class MainRepository(
+ 
+     override suspend fun checkWispUpdateVersion(): String? {
+         return try {
+-            val source = com.v2ray.ang.update.WispUpdateRepository(app)
+-            val release = source.check()
+-            release.takeIf { it.versionCode > source.installedVersion() }?.versionName
++            com.v2ray.ang.update.WispUpdateAlerts.refresh(app, false)
+         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+             throw cancelled
+         } catch (error: Exception) {
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainScreen.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainScreen.kt
 deleted file mode 100644
 index 9dadc25..0000000
@@ -760,8 +1058,145 @@ index 9dadc25..0000000
 -        }
 -    }
 -}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainTestRequests.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainTestRequests.kt
+index 0ed942b..e9876f2 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainTestRequests.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainTestRequests.kt
+@@ -11,7 +11,8 @@ internal class MainTestRequests {
+         private set
+     val isTesting: Boolean get() = current != null || bulk != null
+ 
+-    fun beginCurrent(): String = UUID.randomUUID().toString().also { current = it }
++    fun beginCurrent(automatic: Boolean = false): String =
++        ((if (automatic) "auto:" else "") + UUID.randomUUID().toString()).also { current = it }
+ 
+     fun completeCurrent(id: String): Boolean {
+         if (id != current) return false
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
+index 31fc3e4..7936cc5 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.main
+ 
++import com.v2ray.ang.update.WispUpdateAlerts
+ import android.app.Application
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.ViewModelProvider
+@@ -113,6 +114,35 @@ class MainViewModel(
+     private val pendingTestResults = linkedMapOf<String, Long>()
+ 
+     private val testRequests = MainTestRequests()
++    private var automaticTest: Job? = null
++    private var deadline: Job? = null
++    private val _news = MutableStateFlow<Long?>(null)
++    val news = _news.asStateFlow()
++
++    fun checkReleaseNotes() {
++        viewModelScope.launch {
++            try { _news.value = WispUpdateAlerts.news(app) }
++            catch (e: CancellationException) { throw e }
++            catch (e: Exception) { LogUtil.e(AppConfig.TAG, "Version history unavailable", e) }
++        }
++    }
++
++    fun dismissNews() {
++        val version = _news.value ?: return
++        _news.value = null
++        viewModelScope.launch(Dispatchers.IO) { WispUpdateAlerts.markSeen(version) }
++    }
++
++    fun readCachedOffer() {
++        viewModelScope.launch(Dispatchers.IO) {
++            try {
++                val installed = com.v2ray.ang.update.WispUpdateRepository(app).installedVersion()
++                val name = WispUpdateAlerts.cached(installed)
++                _uiState.update { it.copy(wispUpdateVersion = name) }
++            } catch (e: CancellationException) { throw e }
++            catch (e: Exception) { LogUtil.e(AppConfig.TAG, "Update cache unavailable", e) }
++        }
++    }
+     private var bulkTestJob: Job? = null
+ 
+     private val initialPageReady = CompletableDeferred<Unit>()
+@@ -136,22 +166,34 @@ class MainViewModel(
+             is MainServiceEvent.StateRunning -> updateRunningState(true, false, event.startedMs)
+             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
+             is MainServiceEvent.StateStartSuccess -> {
+-                toastSuccess(R.string.toast_services_success)
+-                updateRunningState(true, startedMs = event.startedMs)
++                val same = uiState.value.isRunning && uiState.value.sessionStartMs == event.startedMs
++                if (!same || (automaticTest == null && uiState.value.status == MainStatus.Connected)) {
++                    updateRunningState(true, startedMs = event.startedMs)
++                    toastSuccess(R.string.wisp_running)
++                    automaticTest = viewModelScope.launch {
++                        delay(1400)
++                        if (uiState.value.isRunning && !uiState.value.isTesting &&
++                            uiState.value.status == MainStatus.Connected) startCheck(true)
++                    }
++                }
+             }
+ 
+             is MainServiceEvent.StateStartFailure -> {
+                 if (!event.message.isNullOrBlank()) {
+                     toastError(event.message)
+                 } else {
+-                    toastError(R.string.toast_services_failure)
++                    toastError(R.string.wisp_start_failed)
+                 }
+                 updateRunningState(false)
+             }
+ 
+-            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
++            MainServiceEvent.StateStopSuccess -> {
++                if (uiState.value.isRunning) toast(R.string.wisp_disconnected)
++                updateRunningState(false)
++            }
+             is MainServiceEvent.MeasureDelayResult -> {
+                 if (!uiState.value.isRunning || !testRequests.completeCurrent(event.requestId)) return
++                deadline?.cancel()
+                 _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
+             }
+ 
+@@ -945,8 +987,21 @@ class MainViewModel(
+     }
+ 
+     fun testCurrentServerRealPing() {
++        automaticTest?.cancel()
++        startCheck(false)
++    }
++
++    private fun startCheck(automatic: Boolean) {
+         if (!uiState.value.isRunning) return
+-        val requestId = testRequests.beginCurrent()
++        val requestId = testRequests.beginCurrent(automatic)
++        deadline?.cancel()
++        deadline = viewModelScope.launch {
++            delay(20000)
++            if (testRequests.completeCurrent(requestId) && uiState.value.isRunning) {
++                _uiState.update { it.copy(isTesting = testRequests.isTesting,
++                    status = MainStatus.ConnectionTest(ConnectionTestResult(-1L))) }
++            }
++        }
+         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+         dataSource.testCurrentServerRealPing(requestId)
+     }
+@@ -983,7 +1038,12 @@ class MainViewModel(
+ 
+     // ---------- Running state ----------
+     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true, startedMs: Long? = null) {
+-        if (!running || clearTestingText) testRequests.invalidateCurrent()
++        if (!running || clearTestingText) {
++            automaticTest?.cancel()
++            automaticTest = null
++            deadline?.cancel()
++            testRequests.invalidateCurrent()
++        }
+         _uiState.update { state ->
+             state.copy(
+                 sessionStartMs = if (running) startedMs?.takeIf { it > 0 } else null,
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
-index a112c35..84247d0 100644
+index a112c35..474f456 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
 @@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -802,6 +1237,15 @@ index a112c35..84247d0 100644
      }
      GraphiteTheme {
          val g = LocalGraph.current
+@@ -75,7 +64,7 @@ fun WispScreen(
+             containerColor = Color.Transparent, contentColor = g.text,
+             bottomBar = {
+                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+-                    GraphNav(page, ::navigate)
++                    GraphNav(page, state.wispUpdateVersion != null, ::navigate)
+                 }
+             },
+         ) { padding ->
 @@ -153,6 +142,14 @@ fun WispScreen(
                      "menu" -> Column(Modifier.widthIn(max = 640.dp).fillMaxSize()
                          .verticalScroll(rememberScrollState()).padding(20.dp),
@@ -817,7 +1261,7 @@ index a112c35..84247d0 100644
                          GraphTile(R.drawable.ic_graph_update, stringResource(R.string.wisp_updates),
                              state.wispUpdateVersion?.let { stringResource(R.string.wisp_update_available_named, it) }
                                  ?: stringResource(R.string.wisp_update_installed, BuildConfig.VERSION_NAME)) {
-@@ -169,10 +166,7 @@ fun WispScreen(
+@@ -169,14 +166,17 @@ fun WispScreen(
                          GraphButton(stringResource(R.string.wisp_credits), Modifier.fillMaxWidth()) {
                              onNavigate(MainDestination.About)
                          }
@@ -829,7 +1273,17 @@ index a112c35..84247d0 100644
                      }
                  }
              }
-@@ -206,8 +200,6 @@ fun WispScreen(
+         }
++        val news by mainViewModel.news.collectAsStateWithLifecycle()
++        if (news != null) GraphDialog(stringResource(R.string.wisp_news), mainViewModel::dismissNews) {
++            Text(stringResource(R.string.wisp_version, BuildConfig.VERSION_NAME), color = g.ink)
++            Text(stringResource(R.string.wisp_changes), color = g.text)
++            GraphButton(stringResource(R.string.graph_done), Modifier.fillMaxWidth(), onClick = mainViewModel::dismissNews)
++        }
+         if (showTheme) GraphPalette({ showTheme = false }, onAction)
+         deleteTarget?.let { target ->
+             val dismiss = { deleteTarget = null }
+@@ -206,8 +206,6 @@ fun WispScreen(
      }
  }
  
@@ -838,6 +1292,38 @@ index a112c35..84247d0 100644
  @Composable
  private fun GraphHome(state: MainUiState, directory: WispDirectory, busy: Boolean,
      action: (MainAction) -> Unit, open: (MainDestination) -> Unit, servers: () -> Unit,
+@@ -233,11 +231,29 @@ private fun GraphHome(state: MainUiState, directory: WispDirectory, busy: Boolea
+                 GraphTile(R.drawable.ic_graph_place, name,
+                     selected?.typeDescription?.takeIf { it.isNotBlank() } ?: stringResource(R.string.wisp_selected_server),
+                     selected = true, onClick = servers)
+-                GraphButton(stringResource(R.string.wisp_test), Modifier.fillMaxWidth(),
++                val result = (state.status as? MainStatus.ConnectionTest)?.result
++                val failed = result != null && result.delayMillis < 0
++                val testTitle = when {
++                    state.isTesting -> stringResource(R.string.connection_test_testing)
++                    failed -> stringResource(R.string.wisp_retry_test)
++                    result != null -> stringResource(R.string.connection_test_available,
++                        stringResource(R.string.server_test_delay_value, result.delayMillis))
++                    else -> stringResource(R.string.wisp_test)
++                }
++                GraphButton(testTitle, Modifier.fillMaxWidth(),
+                     R.drawable.ic_graph_pulse, enabled = state.isRunning && !state.isTesting) {
+                     action(MainAction.TestCurrentServer)
+                 }
+-                if (state.status != MainStatus.Disconnected && state.status != MainStatus.Connected) {
++                if (failed) {
++                    Text(stringResource(R.string.wisp_unconfirmed), color = if (g.dark) Color(0xFFFFC67D)
++                        else Color(0xFF8E4900), textAlign = TextAlign.Center)
++                    if (!result?.errorMessage.isNullOrBlank()) {
++                        androidx.compose.foundation.text.selection.SelectionContainer {
++                            Text(result?.errorMessage.orEmpty(), color = g.sub, fontSize = 13.sp)
++                        }
++                    }
++                } else if ((result != null && (result.ipAddress != null || result.country != null)) ||
++                    state.status is MainStatus.TestProgress) {
+                     Text(format(state.status), color = g.sub, textAlign = TextAlign.Center, fontSize = 14.sp)
+                 }
+                 if (!hasServer && !busy && directory.sections.isEmpty() && !directory.failed) {
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
 index ce4749e..333771f 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
@@ -1475,6 +1961,143 @@ index 93a4818..92fd1eb 100644
              }
  
              CollapsiblePreferenceGroupHeader(
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdateAlerts.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdateAlerts.kt
+new file mode 100644
+index 0000000..6c05ac2
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdateAlerts.kt
+@@ -0,0 +1,131 @@
++package com.v2ray.ang.update
++
++import android.Manifest
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.os.Build
++import androidx.core.app.NotificationCompat
++import androidx.core.content.ContextCompat
++import androidx.work.Constraints
++import androidx.work.CoroutineWorker
++import androidx.work.ExistingPeriodicWorkPolicy
++import androidx.work.NetworkType
++import androidx.work.PeriodicWorkRequestBuilder
++import androidx.work.WorkerParameters
++import androidx.work.multiprocess.RemoteWorkManager
++import com.v2ray.ang.AppConfig
++import com.v2ray.ang.R
++import com.v2ray.ang.handler.AppLocaleManager
++import com.v2ray.ang.handler.MmkvManager as Store
++import com.v2ray.ang.ui.checkupdate.WispUpdateActivity
++import com.v2ray.ang.util.LogUtil
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import java.util.concurrent.TimeUnit
++
++internal fun offerUpdate(candidate: Long, installed: Long, skipped: Long): Boolean =
++    candidate > installed && candidate != skipped
++
++internal fun alertDue(candidate: Long, installed: Long, skipped: Long, notified: Long) =
++    offerUpdate(candidate, installed, skipped) && candidate > notified
++
++internal object WispUpdateAlerts {
++    private const val CHANNEL = "wisp.updates"
++    private const val ALERT = 7492
++    private const val SKIP = "wisp.skip"
++    private const val SENT = "wisp.sent"
++    private const val CODE = "wisp.latest.code"
++    private const val NAME = "wisp.latest.name"
++    private const val CHECK = "wisp.latest.time"
++    private const val SEEN = "wisp.notes.seen"
++
++    fun schedule(context: Context) {
++        val request = PeriodicWorkRequestBuilder<WispUpdateWorker>(24, TimeUnit.HOURS)
++            .setInitialDelay(24, TimeUnit.HOURS)
++            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
++            .build()
++        RemoteWorkManager.getInstance(context).enqueueUniquePeriodicWork(
++            CHANNEL, ExistingPeriodicWorkPolicy.KEEP, request)
++    }
++
++    fun cached(installed: Long): String? {
++        val candidate = Store.decodeSettingsLong(CODE, 0L)
++        return Store.decodeSettingsString(NAME)?.takeIf {
++            it.isNotBlank() && offerUpdate(candidate, installed, Store.decodeSettingsLong(SKIP, 0L))
++        }
++    }
++
++    fun skip(context: Context, version: Long) {
++        check(Store.encodeSettings(SKIP, version))
++        context.getSystemService(NotificationManager::class.java)?.cancel(ALERT)
++    }
++
++    fun markSeen(code: Long) { Store.encodeSettings(SEEN, code) }
++
++    suspend fun news(context: Context): Long? = withContext(Dispatchers.IO) {
++        val code = WispUpdateRepository(context).installedVersion()
++        if (Store.decodeSettingsLong(SEEN, 0L) >= code) return@withContext null
++        @Suppress("DEPRECATION")
++        val info = context.packageManager.getPackageInfo(context.packageName, 0)
++        if (info.lastUpdateTime > info.firstInstallTime) code else {
++            markSeen(code)
++            null
++        }
++    }
++
++    suspend fun refresh(context: Context, scheduled: Boolean): String? = withContext(Dispatchers.IO) {
++        val repo = WispUpdateRepository(context)
++        val installed = repo.installedVersion()
++        val elapsed = System.currentTimeMillis() - Store.decodeSettingsLong(CHECK, 0L)
++        if (scheduled || elapsed !in 0L until TimeUnit.DAYS.toMillis(1)) {
++            val release = repo.check()
++            Store.encodeSettings(NAME, release.versionName)
++            Store.encodeSettings(CODE, release.versionCode)
++            Store.encodeSettings(CHECK, System.currentTimeMillis())
++        }
++        val version = cached(installed)
++        val code = Store.decodeSettingsLong(CODE, 0L)
++        val manager = context.getSystemService(NotificationManager::class.java)
++        if (version == null) manager?.cancel(ALERT)
++        else if (manager != null && alertDue(code, installed, Store.decodeSettingsLong(SKIP, 0L),
++                Store.decodeSettingsLong(SENT, 0L))) {
++            val localized = AppLocaleManager.localizedContext(context)
++            val title = localized.getString(R.string.wisp_updates)
++            if (Build.VERSION.SDK_INT >= 26) {
++                manager.createNotificationChannel(NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_DEFAULT))
++            }
++            if (manager.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 ||
++                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
++                val open = PendingIntent.getActivity(context, ALERT,
++                    Intent(context, WispUpdateActivity::class.java),
++                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
++                val notification = NotificationCompat.Builder(context, CHANNEL)
++                    .setSmallIcon(R.drawable.ic_stat_name).setContentTitle(title)
++                    .setContentText(localized.getString(R.string.wisp_update_available_named, version))
++                    .setContentIntent(open).setOnlyAlertOnce(true).setAutoCancel(true).build()
++                if (Store.decodeSettingsLong(SKIP, 0L) != code) {
++                    manager.notify(ALERT, notification)
++                    Store.encodeSettings(SENT, code)
++                }
++            }
++        }
++        version
++    }
++}
++
++class WispUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
++    override suspend fun doWork(): Result = try {
++        WispUpdateAlerts.refresh(applicationContext, true)
++        Result.success()
++    } catch (e: CancellationException) {
++        throw e
++    } catch (e: Exception) {
++        LogUtil.e(AppConfig.TAG, "Wisp daily check failed", e)
++        if (runAttemptCount < 2) Result.retry() else Result.success()
++    }
++}
 diff --git a/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml
 new file mode 100644
 index 0000000..3677023
@@ -1594,10 +2217,10 @@ index 0000000..5c599c2
 +    </group>
 +</vector>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
-index a09ad0c..01f4a96 100644
+index a09ad0c..6873cd8 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">عبر VPN</string>
      <string name="graph_direct">مباشر</string>
      <string name="graph_no_apps">لم يتم العثور على تطبيقات</string>
@@ -1632,12 +2255,19 @@ index a09ad0c..01f4a96 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">تعذر تشغيل VPN</string>
++    <string name="wisp_retry_test">إعادة المحاولة</string>
++    <string name="wisp_unconfirmed">تم تشغيل VPN. تعذر تأكيد الوصول إلى الإنترنت.</string>
++    <string name="wisp_news">ما الجديد</string>
++    <string name="wisp_changes">بحث فوق لوحة المفاتيح وفحص الاتصال وإشعارات الإصدارات الجديدة.</string>
++    <string name="wisp_later">لاحقًا</string>
++    <string name="wisp_skip">تخطي هذا الإصدار</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
-index fcfb753..aadb0d0 100644
+index fcfb753..4789673 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">VPN ilə</string>
      <string name="graph_direct">Birbaşa</string>
      <string name="graph_no_apps">Tətbiq tapılmadı</string>
@@ -1672,12 +2302,19 @@ index fcfb753..aadb0d0 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN aktivləşmədi</string>
++    <string name="wisp_retry_test">Yenidən yoxla</string>
++    <string name="wisp_unconfirmed">VPN aktivdir. İnternet bağlantısı təsdiqlənmədi.</string>
++    <string name="wisp_news">Yeniliklər</string>
++    <string name="wisp_changes">Klaviatura üzərində axtarış, bağlantı yoxlanışı və yeniləmə bildirişləri.</string>
++    <string name="wisp_later">Sonra</string>
++    <string name="wisp_skip">Bu versiyanı ötür</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
-index 7f8a925..c25fa01 100644
+index 7f8a925..1eb3880 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">VPN দিয়ে</string>
      <string name="graph_direct">সরাসরি</string>
      <string name="graph_no_apps">কোনো অ্যাপ পাওয়া যায়নি</string>
@@ -1712,12 +2349,19 @@ index 7f8a925..c25fa01 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN চালু করা যায়নি</string>
++    <string name="wisp_retry_test">আবার চেষ্টা করুন</string>
++    <string name="wisp_unconfirmed">VPN চালু আছে। ইন্টারনেট সংযোগ নিশ্চিত করা যায়নি।</string>
++    <string name="wisp_news">নতুন কী</string>
++    <string name="wisp_changes">কীবোর্ডের উপরে অনুসন্ধান, সংযোগ পরীক্ষা এবং নতুন সংস্করণের বিজ্ঞপ্তি।</string>
++    <string name="wisp_later">পরে</string>
++    <string name="wisp_skip">এই সংস্করণ এড়িয়ে যান</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
-index b598ba5..b9d189c 100644
+index b598ba5..7615112 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">وە VPN</string>
      <string name="graph_direct">ڕاستەوخۆ</string>
      <string name="graph_no_apps">برنامە پەیدا نَبی</string>
@@ -1752,12 +2396,19 @@ index b598ba5..b9d189c 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN روشن نیبو</string>
++    <string name="wisp_retry_test">دوباره امتحان کن</string>
++    <string name="wisp_unconfirmed">VPN روشنه. دسترسی به اینترنت تأیید نبو.</string>
++    <string name="wisp_news">تغییرات</string>
++    <string name="wisp_changes">جستجو بالای صفحه‌کلید، بررسی اتصال و خبر نسخه تازه.</string>
++    <string name="wisp_later">بعداً</string>
++    <string name="wisp_skip">رد ای نسخه</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
-index 3935beb..3b33286 100644
+index 3935beb..56db4c8 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">از طریق VPN</string>
      <string name="graph_direct">مستقیم</string>
      <string name="graph_no_apps">برنامه‌ای پیدا نشد</string>
@@ -1792,12 +2443,19 @@ index 3935beb..3b33286 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">راه‌اندازی VPN ناموفق بود</string>
++    <string name="wisp_retry_test">تلاش دوباره</string>
++    <string name="wisp_unconfirmed">VPN روشن است. دسترسی به اینترنت تأیید نشد.</string>
++    <string name="wisp_news">تغییرات</string>
++    <string name="wisp_changes">جستجو بالای صفحه‌کلید، بررسی اتصال و اعلان نسخه جدید.</string>
++    <string name="wisp_later">بعداً</string>
++    <string name="wisp_skip">رد کردن این نسخه</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-index f219fad..90fc302 100644
+index f219fad..8d9e0e4 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-@@ -82,4 +82,35 @@
+@@ -82,4 +82,42 @@
      <string name="graph_via">Через VPN</string>
      <string name="graph_direct">Напрямую</string>
      <string name="graph_no_apps">Приложений не найдено</string>
@@ -1832,12 +2490,19 @@ index f219fad..90fc302 100644
 +        <item>Локальные IP напрямую</item>
 +        <item>Локальные домены напрямую</item>
 +    </string-array>
++    <string name="wisp_start_failed">Не удалось включить VPN</string>
++    <string name="wisp_retry_test">Проверить ещё раз</string>
++    <string name="wisp_unconfirmed">VPN включён. Доступ в интернет не подтверждён.</string>
++    <string name="wisp_news">Что нового</string>
++    <string name="wisp_changes">Поиск теперь над клавиатурой. После подключения Wisp проверяет доступ в интернет и сообщает о новых версиях.</string>
++    <string name="wisp_later">Позже</string>
++    <string name="wisp_skip">Пропустить эту версию</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
-index 1d4a498..f7eda11 100644
+index 1d4a498..c2174a4 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">Qua VPN</string>
      <string name="graph_direct">Trực tiếp</string>
      <string name="graph_no_apps">Không tìm thấy ứng dụng</string>
@@ -1872,12 +2537,19 @@ index 1d4a498..f7eda11 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">Không thể bật VPN</string>
++    <string name="wisp_retry_test">Thử lại</string>
++    <string name="wisp_unconfirmed">VPN đã bật. Chưa xác nhận được kết nối Internet.</string>
++    <string name="wisp_news">Có gì mới</string>
++    <string name="wisp_changes">Tìm kiếm phía trên bàn phím, kiểm tra kết nối và thông báo phiên bản mới.</string>
++    <string name="wisp_later">Để sau</string>
++    <string name="wisp_skip">Bỏ qua phiên bản này</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
-index 627ac2b..62efc19 100644
+index 627ac2b..e2dbf7f 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">通过 VPN</string>
      <string name="graph_direct">直连</string>
      <string name="graph_no_apps">未找到应用</string>
@@ -1912,12 +2584,19 @@ index 627ac2b..62efc19 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN 启动失败</string>
++    <string name="wisp_retry_test">重试</string>
++    <string name="wisp_unconfirmed">VPN 已开启，无法确认互联网连接。</string>
++    <string name="wisp_news">更新内容</string>
++    <string name="wisp_changes">搜索框位于键盘上方。连接后自动测试网络并提醒版本更新。</string>
++    <string name="wisp_later">稍后</string>
++    <string name="wisp_skip">跳过此版本</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
-index 2d7f54d..f5627e4 100644
+index 2d7f54d..1cd2201 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
-@@ -83,4 +83,35 @@
+@@ -83,4 +83,42 @@
      <string name="graph_via">透過 VPN</string>
      <string name="graph_direct">直連</string>
      <string name="graph_no_apps">找不到應用程式</string>
@@ -1952,12 +2631,19 @@ index 2d7f54d..f5627e4 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN 啟動失敗</string>
++    <string name="wisp_retry_test">重試</string>
++    <string name="wisp_unconfirmed">VPN 已開啟，無法確認網際網路連線。</string>
++    <string name="wisp_news">更新內容</string>
++    <string name="wisp_changes">搜尋框位於鍵盤上方。連線後自動測試網路並提醒版本更新。</string>
++    <string name="wisp_later">稍後</string>
++    <string name="wisp_skip">略過此版本</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-index 73af792..2e018a3 100644
+index 73af792..c3c5745 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-@@ -84,4 +84,35 @@
+@@ -84,4 +84,42 @@
      <string name="graph_via">Via VPN</string>
      <string name="graph_direct">Direct</string>
      <string name="graph_no_apps">No matching apps</string>
@@ -1992,6 +2678,13 @@ index 73af792..2e018a3 100644
 +        <item>Direct LAN IP</item>
 +        <item>Direct LAN domains</item>
 +    </string-array>
++    <string name="wisp_start_failed">VPN could not start</string>
++    <string name="wisp_retry_test">Try again</string>
++    <string name="wisp_unconfirmed">VPN is on. Internet access could not be confirmed.</string>
++    <string name="wisp_news">What’s new</string>
++    <string name="wisp_changes">Search stays visible above the keyboard. Wisp checks connectivity after connecting and can notify you about new versions.</string>
++    <string name="wisp_later">Later</string>
++    <string name="wisp_skip">Skip this version</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt
 new file mode 100644
@@ -2067,8 +2760,47 @@ index 0000000..69bdb46
 +        assertEquals("代理Google", presetLabel("代理Google", emptyArray()))
 +    }
 +}
+diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/update/AlertPolicyTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/update/AlertPolicyTest.kt
+new file mode 100644
+index 0000000..be0e314
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/update/AlertPolicyTest.kt
+@@ -0,0 +1,33 @@
++package com.v2ray.ang.update
++
++import com.v2ray.ang.ui.main.MainTestRequests
++import org.junit.jupiter.api.Assertions.*
++import org.junit.jupiter.api.Test
++
++class AlertPolicyTest {
++    @Test fun oncePerNewVersion() {
++        assertTrue(alertDue(15, 14, 0, 0))
++        assertFalse(alertDue(15, 14, 0, 15))
++        assertTrue(offerUpdate(15, 14, 0))
++        assertFalse(offerUpdate(14, 14, 0))
++        assertFalse(offerUpdate(13, 14, 0))
++    }
++
++    @Test fun skipOnlyOneVersion() {
++        assertFalse(alertDue(15, 14, 15, 0))
++        assertTrue(alertDue(16, 14, 15, 15))
++    }
++
++    @Test fun manualCheckReplacesAutomaticAndStopDropsReplies() {
++        val tracker = MainTestRequests()
++        val auto = tracker.beginCurrent(true)
++        assertTrue(auto.startsWith("auto:"))
++        val manual = tracker.beginCurrent()
++        assertFalse(manual.startsWith("auto:"))
++        assertFalse(tracker.completeCurrent(auto))
++        assertTrue(tracker.completeCurrent(manual))
++        val next = tracker.beginCurrent(true)
++        tracker.invalidateCurrent()
++        assertFalse(tracker.completeCurrent(next))
++    }
++}
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..18d0696 100755
+index 743a959..a7044f6 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
 @@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
@@ -2085,7 +2817,7 @@ index 743a959..18d0696 100755
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000763' versionName='2.3.11-wisp.13'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000764' versionName='2.3.11-wisp.14'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
    unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
  done
