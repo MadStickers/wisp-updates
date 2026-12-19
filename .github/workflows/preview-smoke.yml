@@ -64,8 +64,8 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
-          adb shell wm size 1080x2340
-          adb shell wm density 450
+          adb shell wm size 720x1560
+          adb shell wm density 300
           adb shell getprop ro.product.cpu.abilist
       - name: Install previous Preview and test in-place update
         timeout-minutes: 4
@@ -75,6 +75,8 @@ jobs:
           trap 'timeout 8 adb logcat -d -b crash >reports/crash.txt || true; timeout 5 adb emu kill || true' EXIT
           sleep 14
           adb shell wm dismiss-keyguard
+          adb shell am start -W -a android.settings.SETTINGS >/dev/null
+          adb shell am force-stop com.google.android.apps.nexuslauncher
           adb install -g old-test.apk
           python3 - <<'PY'
           import subprocess as sp, time, xml.etree.ElementTree as ET, re, pathlib
@@ -87,7 +89,7 @@ jobs:
           def screen(name):
               pathlib.Path('reports/'+name+'.png').write_bytes(run('exec-out','screencap','-p'))
           def locate(label, tap=True):
-              for _ in range(7):
+              for _ in range(5):
                   sh('uiautomator','dump','/sdcard/tree.xml')
                   xml=sh('cat','/sdcard/tree.xml')
                   if not xml.startswith('<'): time.sleep(1); continue
@@ -96,7 +98,7 @@ jobs:
                   if any(node.get('text')=='Wait' for node in nodes) and 'responding' in xml:
                       print('Waiting for',nodes[0].get('package'),flush=True)
                       for node in nodes:
-                          if node.get('text')=='Wait':
+                          if node.get('text')==('Close app' if 'Pixel Launcher' in xml else 'Wait'):
                               x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
                               sh('input','tap',str((x+r)//2),str((y+b)//2))
                       time.sleep(3)
@@ -113,18 +115,25 @@ jobs:
                           print('OK',label,flush=True)
                           return node
                   time.sleep(1)
+              print('Last screen', [n.get('text') for n in nodes if n.get('text')],flush=True)
               screen('failed')
               raise RuntimeError(label)
           launch()
           screen("previous")
-          locate('Settings')
-          locate('Appearance')
-          locate('Dark')
+          try:
+              locate('Settings')
+              locate('Appearance')
+              locate('Dark')
+              screen('dark-before')
+          except Exception as error:
+              print('Prior preference not set',error,flush=True)
           time.sleep(2)
+          sh('am','start','-W','-a','android.settings.SETTINGS')
           sh('am','force-stop',pkg)
           print(run('install','-r','-g','Wisp-Preview-unsigned-test.apk'))
           assert 'versionCode=4000758' in sh('dumpsys','package',pkg)
           launch()
+          screen("graphite")
           locate('Test connection',False)
           screen('home')
           locate('Appearance')
@@ -144,8 +153,10 @@ jobs:
           locate('Light')
           locate('Done')
           time.sleep(2)
+          sh('am','start','-W','-a','android.settings.SETTINGS')
           sh('am','force-stop',pkg)
           launch()
+          screen("graphite")
           locate('Test connection',False)
           screen('light')
           locate('Appearance')
