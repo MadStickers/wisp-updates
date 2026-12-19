@@ -2,7 +2,7 @@ name: Wisp Preview Graphite ARM64
 
 on:
   push:
-    branches: ['build/preview-graphite-10']
+    branches: ['build/preview-graphite-11']
     paths:
       - 'android/graphite.patch'
       - '.github/workflows/build-graphite.yml'
@@ -59,14 +59,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Wisp-10-tests
+          name: Wisp-11-tests
           path: WispVPN/graphite-output/tests
           if-no-files-found: ignore
           retention-days: 14
       - name: Save unsigned ARM64 release for local signing
         uses: actions/upload-artifact@v7
         with:
-          name: Wisp-10-unsigned
+          name: Wisp-11-unsigned
           path: |
             WispVPN/graphite-output/Wisp-Preview-unsigned.apk
             WispVPN/graphite-output/SHA256SUMS
