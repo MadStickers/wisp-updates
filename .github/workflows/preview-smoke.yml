@@ -140,13 +140,16 @@ jobs:
           locate('Accent',False)
           screen('palette')
           dark=locate('Dark',False)
-          print('Dark preference after update',dark.get('selected'),dark.get('checked'))
+          pathlib.Path('reports/palette.xml').write_text(pathlib.Path('reports/last.xml').read_text())
           locate('Done')
           for tab,label in [('Servers','Manage subscriptions'),('Apps','Selected apps'),('Settings','Updates')]:
               locate(tab)
               locate(label,False)
               screen(tab)
-          assert 'Appearance' not in pathlib.Path('reports/last.xml').read_text()
+          settings=list(ET.parse('reports/last.xml').iter('node'))
+          assert not any(n.get('text')=='Appearance' for n in settings)
+          assert sum(n.get('content-desc')=='Appearance' for n in settings)==1
+          print('Settings contains only the header appearance button',flush=True)
           locate('Home')
           locate('Appearance')
           locate('Violet')
@@ -161,6 +164,7 @@ jobs:
           screen('light')
           locate('Appearance')
           locate('Violet',False)
+          assert any(n.get('text')=='Violet' for n in ET.parse('reports/last.xml').iter('node'))
           screen('changed')
           PY
       - if: always()
