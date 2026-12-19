@@ -40,7 +40,12 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          echo no | avdmanager create avd -n ui -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n ui -p "$ANDROID_AVD_HOME/ui.avd" -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          test -s "$ANDROID_AVD_HOME/ui.avd/config.ini"
+          printf "avd.ini.encoding=UTF-8\npath=%s/ui.avd\ntarget=android-34\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/ui.ini"
+          emulator -list-avds | grep -x ui
           if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
           emulator -accel-check
           nohup emulator -avd ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 >reports/emulator.log 2>&1 </dev/null &
