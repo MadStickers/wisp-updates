@@ -1,5 +1,5 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..9ccb6a6 100644
+index 91eae46..b268932 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
 @@ -13,8 +13,8 @@ android {
@@ -8,11 +8,25 @@ index 91eae46..9ccb6a6 100644
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 762
-+        versionName = "2.3.11-wisp.12"
++        versionCode = 763
++        versionName = "2.3.11-wisp.13"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
+diff --git a/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml b/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
+index 8799e3e..e49cbf6 100644
+--- a/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
++++ b/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
+@@ -46,7 +46,8 @@
+         android:name=".AngApplication"
+         android:allowBackup="true"
+         android:banner="@drawable/ic_wisp_banner"
+-        android:icon="@drawable/ic_wisp_launcher"
++        android:icon="@mipmap/wisp_icon"
++        android:roundIcon="@mipmap/wisp_icon"
+         android:label="@string/app_name"
+         android:networkSecurityConfig="@xml/network_security_config"
+         android:supportsRtl="true"
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
 index fbece27..a4c9322 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
@@ -1461,6 +1475,124 @@ index 93a4818..92fd1eb 100644
              }
  
              CollapsiblePreferenceGroupHeader(
+diff --git a/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml
+new file mode 100644
+index 0000000..3677023
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:pathData="M0,0H108V108H0Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="29" android:startY="34" android:endX="79" android:endY="74"
++                android:startColor="#384555" android:centerColor="#202936" android:endColor="#101622" />
++        </aapt:attr>
++    </path>
++</vector>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_mono.xml b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_mono.xml
+new file mode 100644
+index 0000000..d01e52d
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_mono.xml
+@@ -0,0 +1,6 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <group android:translateY="0">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.6" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" />
++    </group>
++</vector>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_wave.xml b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_wave.xml
+new file mode 100644
+index 0000000..dffdbda
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_wave.xml
+@@ -0,0 +1,24 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <group android:translateY="3">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="16" android:strokeLineCap="round" android:strokeColor="#26020A16" />
++    </group>
++    <group android:translateY="2.4">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="13" android:strokeLineCap="round" android:strokeColor="#49051626" />
++    </group>
++    <group android:translateY="1.5">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.6" android:strokeLineCap="round" android:strokeColor="#144C82" />
++    </group>
++    <group android:translateY="-0.45">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.8" android:strokeLineCap="round" android:strokeColor="#8546DDFF" />
++    </group>
++    <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.6" android:strokeLineCap="round">
++        <aapt:attr name="android:strokeColor">
++            <gradient android:type="linear" android:startX="29" android:startY="34" android:endX="79" android:endY="74"
++                android:startColor="#5785FF" android:centerColor="#35C9FA" android:endColor="#43F6C0" />
++        </aapt:attr>
++    </path>
++    <group android:translateY="-1.8">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="7" android:strokeLineCap="round" android:strokeColor="#29FFFFFF" />
++    </group>
++</vector>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v26/wisp_icon.xml b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v26/wisp_icon.xml
+new file mode 100644
+index 0000000..aebb643
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v26/wisp_icon.xml
+@@ -0,0 +1,4 @@
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@drawable/wisp_icon_background" />
++    <foreground android:drawable="@drawable/wisp_icon_wave" />
++</adaptive-icon>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v33/wisp_icon.xml b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v33/wisp_icon.xml
+new file mode 100644
+index 0000000..3e821ff
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi-v33/wisp_icon.xml
+@@ -0,0 +1,5 @@
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@drawable/wisp_icon_background" />
++    <foreground android:drawable="@drawable/wisp_icon_wave" />
++    <monochrome android:drawable="@drawable/wisp_icon_mono" />
++</adaptive-icon>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi/wisp_icon.xml b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi/wisp_icon.xml
+new file mode 100644
+index 0000000..5c599c2
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/mipmap-anydpi/wisp_icon.xml
+@@ -0,0 +1,34 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="48dp" android:height="48dp" android:viewportWidth="108" android:viewportHeight="108">
++    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.52" android:scaleY="1.52">
++    <path android:pathData="M36,21 H72 Q87,21 87,36 V72 Q87,87 72,87 H36 Q21,87 21,72 V36 Q21,21 36,21 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="29" android:startY="34" android:endX="79" android:endY="74"
++                android:startColor="#384555" android:centerColor="#202936" android:endColor="#101622" />
++        </aapt:attr>
++    </path>
++    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
++    <group android:translateY="3">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="16" android:strokeLineCap="round" android:strokeColor="#26020A16" />
++    </group>
++    <group android:translateY="2.4">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="13" android:strokeLineCap="round" android:strokeColor="#49051626" />
++    </group>
++    <group android:translateY="1.5">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.6" android:strokeLineCap="round" android:strokeColor="#144C82" />
++    </group>
++    <group android:translateY="-0.45">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.8" android:strokeLineCap="round" android:strokeColor="#8546DDFF" />
++    </group>
++    <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="11.6" android:strokeLineCap="round">
++        <aapt:attr name="android:strokeColor">
++            <gradient android:type="linear" android:startX="29" android:startY="34" android:endX="79" android:endY="74"
++                android:startColor="#5785FF" android:centerColor="#35C9FA" android:endColor="#43F6C0" />
++        </aapt:attr>
++    </path>
++    <group android:translateY="-1.8">
++        <path android:pathData="M30,42 C39,66 44,71 54,54 C64,37 69,42 78,66" android:strokeWidth="7" android:strokeLineCap="round" android:strokeColor="#29FFFFFF" />
++    </group>
++    </group>
++    </group>
++</vector>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
 index a09ad0c..01f4a96 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
@@ -1936,7 +2068,7 @@ index 0000000..69bdb46
 +    }
 +}
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..15a1cbe 100755
+index 743a959..18d0696 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
 @@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
@@ -1953,7 +2085,7 @@ index 743a959..15a1cbe 100755
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000762' versionName='2.3.11-wisp.12'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000763' versionName='2.3.11-wisp.13'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
    unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
  done
