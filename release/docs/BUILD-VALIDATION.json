@@ -1,0 +1,41 @@
+{
+  "versionName": "2.3.11-wisp.8",
+  "versionCode": 4000758,
+  "packageName": "com.wispvpn.preview",
+  "parentSourceSha256": "0e003304e3bc0b2591c67f2b1c1b3f15d92c450e6512bd06b47b4d3e162cd91f",
+  "status": "Playstore ARM64 release built and signed locally after CI compilation. No channel publication.",
+  "graphiteChecks": {
+    "vectorPathsComparedToGraphite03": 22,
+    "stringsPerLocale": 12,
+    "locales": 10,
+    "resourceReferencesInChangedKotlin": 167,
+    "kotlinCheck": ":app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin :app:assemblePlaystoreDebug :app:assemblePlaystoreRelease"
+  },
+  "publisherTests": {
+    "tests": 12,
+    "failures": 0,
+    "scope": "ota-channel/tools Python unit tests only. No live publication."
+  },
+  "notRun": [
+    "F-Droid outside the selected channel.",
+    "Physical phone, real VPN permissions and traffic, service lifecycle, real server subscriptions, accessibility and live OTA publication/installation."
+  ],
+  "buildCommit": "e11f43566b842b5958c0a1bef6fa42fe3627a1a9",
+  "run": "https://github.com/MadStickers/wisp-updates/actions/runs/50413149916",
+  "apkSha256": "52c34a704f680e528de108383c92fb191132672f1863b8463c371cd6f9b086fa",
+  "certificateSha256": "c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88",
+  "tests": {
+    "Playstore": {
+      "tests": 164,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "emulator": {
+    "run": "https://github.com/MadStickers/wisp-updates/actions/runs/50416767778",
+    "result": "success",
+    "platform": "Android 14, API 34, x86_64 emulator with ARM64 translation",
+    "scenario": "Install .5, set dark mode, upgrade to .8 with adb install -r, verify dark choice, open all four tabs, verify single toolbar Appearance, change to light violet and re-open.",
+    "signing": "Both emulator packages signed with the same disposable key. Production Preview signing identity verified separately with apksigner for both APKs."
+  }
+}

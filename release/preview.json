@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "channel": "preview",
+  "packageName": "com.wispvpn.preview",
+  "signingCertSha256": "c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88",
+  "versionCode": 4000758,
+  "versionName": "2.3.11-wisp.8",
+  "minSdk": 24,
+  "notes": "Graphite. Новый интерфейс, выбор темы и подсветки, таймер подключения, единый список серверов и подписок, управление приложениями.",
+  "assets": {
+    "arm64-v8a": {
+      "url": "https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.8/WispVPN_Preview_2.3.11-wisp.8_arm64-v8a.apk",
+      "sizeBytes": 33713895,
+      "sha256": "52c34a704f680e528de108383c92fb191132672f1863b8463c371cd6f9b086fa"
+    }
+  }
+}

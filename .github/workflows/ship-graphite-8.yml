@@ -1,0 +1,87 @@
+name: Release Wisp Preview Graphite 2.3.11-wisp.8
+on:
+  push:
+    branches: ['release/preview-graphite-8']
+    paths: ['.github/workflows/ship-graphite-8.yml', 'release/**']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-wisp-preview
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'MadStickers/wisp-updates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WISP_RELEASE_TAG: preview-v2.3.11-wisp.8
+      APK: WispVPN_Preview_2.3.11-wisp.8_arm64-v8a.apk
+      SOURCE: WispVPN_Preview_2.3.11-wisp.8_source.zip
+      BUILD: e11f43566b842b5958c0a1bef6fa42fe3627a1a9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '14742923'
+          packages: 'build-tools;37.0.0 platform-tools'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50413149916
+          name: Wisp-Preview-unsigned
+      - name: Recover exact locally signed APK and matching source files
+        run: |
+          set -euo pipefail
+          echo '5e59624ff90d4723e2eaf92a5ccd68038316c166831250ed7ba9f7b3603ae79b  Wisp-Preview-unsigned.apk' | sha256sum -c -
+          echo '021df614bc95c756a82c5548535935d293e07374d338e6c7addf189aabe4779c  release/preview.json' | sha256sum -c -
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+            https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.5/WispVPN_Preview_2.3.11-wisp.5_source.zip -o base.zip
+          echo '2816f2f9acc8922663a281f1eac5b187eceb8773107a4cade9a71b4989867b89  base.zip' | sha256sum -c -
+          unzip -q base.zip
+          git apply --whitespace=nowarn android/graphite.patch
+          PYTHONPATH=tools python3 release/assemble.py
+      - name: Validate publisher, signature, version, package and ABI before release
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools -p 'test_*.py'
+          python3 tools/publish_preview.py --manifest release/preview.json --apk "$APK"
+      - name: Attach full APK and source to Preview prerelease only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/channels/preview.json?ref=main" --jq .sha)" = 194f7deb62bbf100e41bedb776d664f2e0dcc5f7
+          if ! gh release view "$WISP_RELEASE_TAG" --json tagName; then
+            gh release create "$WISP_RELEASE_TAG" --prerelease --latest=false --target "$BUILD" \
+              --title 'Wisp VPN Preview 2.3.11-wisp.8 · Graphite' --notes-file release/notes.md \
+              "$APK" "$SOURCE" release/preview.json
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$WISP_RELEASE_TAG" >published.json
+          python3 - <<'PY'
+          import os, json, hashlib, pathlib
+          r=json.load(open('published.json'))
+          assert r['prerelease'] and not r['draft'] and r['tag_name']==os.environ['WISP_RELEASE_TAG']
+          assets={f['name']:f for f in r['assets']}
+          for name in [os.environ['APK'], os.environ['SOURCE'], 'release/preview.json']:
+              p=pathlib.Path(name)
+              assert assets[p.name]['state']=='uploaded'
+              assert assets[p.name]['digest']=='sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()
+              print('Verified release asset',p.name,assets[p.name]['digest'])
+          PY
+      - name: Verify public download and update the Preview channel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4; do
+            if python3 tools/publish_preview.py; then exit 0; fi
+            sleep 8
+          done
+          exit 1
