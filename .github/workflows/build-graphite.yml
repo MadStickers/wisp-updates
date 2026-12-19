@@ -1,0 +1,74 @@
+name: Wisp Preview Graphite ARM64
+
+on:
+  push:
+    branches: ['build/preview-graphite-9']
+    paths:
+      - 'android/graphite.patch'
+      - '.github/workflows/build-graphite.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Restore published Preview sources and apply reviewed changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' \
+            https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.8/WispVPN_Preview_2.3.11-wisp.8_source.zip \
+            -o preview-base.zip
+          echo '13278dba1df5c900cc677c1503982809f02f487e48ea04a4ccf4acf14b9db9ee  preview-base.zip' | sha256sum -c -
+          unzip -q preview-base.zip
+          git apply --whitespace=nowarn android/graphite.patch
+          bash -n WispVPN/build-graphite.sh
+          python3 -m unittest discover -s WispVPN/ota-channel/tools -p 'test_*.py'
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: WispVPN/AndroidLibXrayLite/go.mod
+          cache-dependency-path: WispVPN/AndroidLibXrayLite/go.sum
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+      - name: Install native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'ndk;30.0.16248370' 'ndk;29.0.14206865'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Compile and verify main Preview release
+        working-directory: WispVPN
+        shell: bash
+        run: bash build-graphite.sh
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-9-tests
+          path: WispVPN/graphite-output/tests
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Save unsigned ARM64 release for local signing
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-9-unsigned
+          path: |
+            WispVPN/graphite-output/Wisp-Preview-unsigned.apk
+            WispVPN/graphite-output/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

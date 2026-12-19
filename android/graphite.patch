@@ -1,0 +1,301 @@
+diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
+index 91eae46..0e09992 100644
+--- a/WispVPN/V2rayNG/app/build.gradle.kts
++++ b/WispVPN/V2rayNG/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.wispvpn.preview"
+         minSdk = 24
+         targetSdk = 37
+-        versionCode = 758
+-        versionName = "2.3.11-wisp.8"
++        versionCode = 759
++        versionName = "2.3.11-wisp.9"
+ 
+         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
+         splits {
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
+index 3990b39..4c07e75 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
+@@ -2,11 +2,19 @@ package com.v2ray.ang.ui.main
+ 
+ import androidx.annotation.StringRes
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.border
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.runtime.*
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.graphics.ClipOp
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.addOutline
++import androidx.compose.ui.graphics.asAndroidPath
++import androidx.compose.ui.graphics.drawscope.clipPath
++import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
++import androidx.compose.ui.graphics.nativeCanvas
++import androidx.compose.ui.graphics.toArgb
+ import androidx.compose.ui.draw.dropShadow
+ import androidx.compose.ui.draw.innerShadow
+ import androidx.compose.ui.graphics.Brush
+@@ -46,9 +54,9 @@ internal class Graphite(val dark: Boolean, val accent: Accent) {
+     val low = if (dark) Color(0x9904080E) else Color(0x616E7E9A)
+     val high = if (dark) Color(0x19D9ECFF) else Color(0xEBFFFFFF)
+     val rim = if (dark) Color(0x1CDEF0FF) else Color(0xAEFFFFFF)
+-    val field = if (dark) Color(0x24000000) else Color(0x10536983)
++    val field = if (dark) Color(0x20000000) else Color(0x0D536983)
+     val panel = Brush.linearGradient(listOf(top, mid, bottom))
+-    val satin = Brush.linearGradient(listOf(Color(0x0BFFFFFF), Color(0x0E000000)))
++    val satin = Brush.linearGradient(listOf(Color(0x09FFFFFF), Color(0x0E000000)))
+ }
+ 
+ internal val LocalGraph = staticCompositionLocalOf<Graphite> { error("Missing Graphite palette") }
+@@ -70,18 +78,40 @@ internal fun GraphiteTheme(content: @Composable () -> Unit) {
+ 
+ internal fun Modifier.relief(g: Graphite, shape: Shape = RoundedCornerShape(20.dp),
+     inset: Boolean = false, small: Boolean = false, hot: Boolean = false): Modifier {
+-    val r = if (small) 8.dp else 13.dp
+-    val d = if (small) 3.dp else 5.dp
+-    val shadow = Shadow(radius = r, color = g.low, offset = DpOffset(d, d + 1.dp))
+-    val light = Shadow(radius = r, color = g.high, offset = DpOffset(-d, -d))
+-    return when {
+-        inset -> background(g.field, shape)
+-            .innerShadow(shape, Shadow(radius = 9.dp, color = g.low, offset = DpOffset(4.dp, 5.dp)))
+-            .innerShadow(shape, light).border(0.7.dp, g.rim, shape)
+-        hot -> dropShadow(shape, shadow).dropShadow(shape, light)
+-            .dropShadow(shape, Shadow(radius = 0.dp, color = g.accent.edge, offset = DpOffset(0.dp, 3.dp)))
+-            .background(g.accent.face, shape).border(0.7.dp, Color(0x45FFFFFF), shape)
+-        else -> dropShadow(shape, shadow).dropShadow(shape, light)
+-            .background(g.mid, shape).background(g.satin, shape).border(0.6.dp, g.rim, shape)
+-    }
++    if (inset) return background(g.field, shape)
++        .innerShadow(shape, Shadow(radius = 10.dp, color = g.low, offset = DpOffset(4.dp, 5.dp)))
++        .innerShadow(shape, Shadow(radius = 8.dp, color = g.high, offset = DpOffset((-3).dp, (-3).dp)))
++        .innerShadow(shape, Shadow(radius = 1.dp, color = g.rim, offset = DpOffset(0.dp, (-1).dp)))
++    val dark = if (hot) Color(0x55000000) else g.low
++    val shade = Shadow(radius = if (hot) 8.dp else if (small) 9.dp else 14.dp, color = dark,
++        offset = if (hot) DpOffset(3.dp, 6.dp) else if (small) DpOffset(4.dp, 5.dp) else DpOffset(6.dp, 7.dp))
++    val light = Shadow(radius = if (small || hot) 8.dp else 14.dp, color = g.high,
++        offset = if (hot) DpOffset((-2).dp, (-3).dp) else if (small) DpOffset((-3).dp, (-3).dp)
++            else DpOffset((-5).dp, (-6).dp))
++    if (hot) return dropShadow(shape, shade).dropShadow(shape, light)
++        .dropShadow(shape, Shadow(radius = 0.dp, color = g.accent.edge, offset = DpOffset(0.dp, 3.dp)))
++        .background(g.accent.face, shape)
++        .innerShadow(shape, Shadow(radius = 2.dp, color = Color(0x5CFFFFFF), offset = DpOffset(1.dp, 1.dp)))
++    // CSS outer shadows exclude the shape itself. Preserve the continuous background
++    // underneath the translucent satin instead of painting an opaque floating tile.
++    val surface = if (android.os.Build.VERSION.SDK_INT >= 28) drawWithCache {
++        val outline = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
++        fun paint(layer: Shadow) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
++            setShadowLayer(layer.radius.toPx() * .72f, layer.offset.x.toPx(), layer.offset.y.toPx(),
++                layer.color.toArgb())
++        }
++        val lower = paint(shade)
++        val upper = paint(light)
++        onDrawBehind {
++            clipPath(outline, ClipOp.Difference) {
++                drawIntoCanvas { canvas ->
++                    canvas.nativeCanvas.drawPath(outline.asAndroidPath(), lower)
++                    canvas.nativeCanvas.drawPath(outline.asAndroidPath(), upper)
++                }
++            }
++        }
++    } else dropShadow(shape, shade).dropShadow(shape, light).background(g.mid, shape)
++    return surface.background(g.satin, shape)
++        .innerShadow(shape, Shadow(radius = 1.dp, color = g.rim, offset = DpOffset(1.dp, 1.dp)))
++        .innerShadow(shape, Shadow(radius = 1.dp, color = Color(0x22000000), offset = DpOffset((-1).dp, (-1).dp)))
+ }
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
+index a469d38..9634ef9 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
+@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.dropShadow
++import androidx.compose.ui.graphics.shadow.Shadow
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+@@ -32,13 +34,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ @Composable
+ internal fun GraphTool(@DrawableRes icon: Int, name: String, onClick: () -> Unit) {
+     val g = LocalGraph.current
+-    Box(Modifier.size(48.dp).relief(g, CircleShape, small = true).clip(CircleShape)
+-        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
++    Box(Modifier.size(48.dp).relief(g, CircleShape, small = true), contentAlignment = Alignment.Center) {
++        Box(Modifier.matchParentSize().clip(CircleShape)
++            .semantics { contentDescription = name }.clickable(role = Role.Button, onClick = onClick))
+         val logo = icon == R.drawable.ic_wisp
+-        Icon(painterResource(icon), name, Modifier.size(if (logo) 32.dp else 22.dp),
++        Icon(painterResource(icon), null, Modifier.size(if (logo) 32.dp else 22.dp),
+             tint = if (logo) g.accent.base else g.sub)
+         if (icon == R.drawable.ic_graph_palette) {
+-            Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(12.dp)
++            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(13.dp)
++                .dropShadow(CircleShape, Shadow(radius = 8.dp, color = g.accent.base.copy(alpha = .34f)))
+                 .background(g.accent.base, CircleShape).border(2.dp, g.mid, CircleShape))
+         }
+     }
+@@ -95,8 +99,8 @@ internal fun GraphHeader(page: String, about: () -> Unit, appearance: () -> Unit
+ internal fun GraphNav(page: String, choose: (String) -> Unit) {
+     val g = LocalGraph.current
+     Row(Modifier.navigationBarsPadding().widthIn(max = 640.dp).fillMaxWidth()
+-        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp)
+-        .relief(g, RoundedCornerShape(26.dp), inset = true).selectableGroup().padding(vertical = 5.dp)) {
++        .padding(start = 15.dp, end = 15.dp, top = 7.dp, bottom = 16.dp)
++        .relief(g, RoundedCornerShape(26.dp), inset = true).selectableGroup().padding(horizontal = 2.dp, vertical = 7.dp)) {
+         listOf(
+             Triple("home", R.string.wisp_home, R.drawable.ic_graph_home),
+             Triple("servers", R.string.wisp_servers, R.drawable.ic_graph_place),
+@@ -110,7 +114,10 @@ internal fun GraphNav(page: String, choose: (String) -> Unit) {
+                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                 Box(Modifier.size(36.dp).then(if (current) Modifier.relief(g, CircleShape, small = true)
+                     else Modifier), contentAlignment = Alignment.Center) {
+-                    Icon(painterResource(image), null, Modifier.size(22.dp), tint = tint)
++                    Icon(painterResource(image), null, Modifier.size(21.dp).then(if (current)
++                        Modifier.background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(
++                            g.accent.base.copy(alpha = .14f), androidx.compose.ui.graphics.Color.Transparent)))
++                        else Modifier), tint = tint)
+                 }
+                 Text(stringResource(title), fontSize = 11.sp, lineHeight = 16.sp, color = tint,
+                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
+index ce4749e..333771f 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
+@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.innerShadow
++import androidx.compose.ui.draw.drawBehind
+ import androidx.compose.ui.draw.dropShadow
+ import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.geometry.Size
+@@ -72,8 +74,12 @@ private fun SessionDisplay(running: Boolean, origin: Long?, diameter: Dp) {
+     Row(Modifier.widthIn(min = diameter * .49f, max = diameter * .92f)
+         .heightIn(min = (diameter * .122f).coerceIn(32.dp, 43.dp))
+         .dropShadow(CircleShape, Shadow(radius = 5.dp, color = g.low, offset = DpOffset(0.dp, 3.dp)))
+-        .background(Brush.verticalGradient(listOf(Color(0xFF10141A), Color(0xFF1D252D))), CircleShape)
+-        .border(3.dp, g.mid, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
++        .background(g.mid, CircleShape).border(1.dp, g.rim, CircleShape).padding(3.dp)
++        .background(Brush.verticalGradient(0f to Color(0xFF172029), .6f to Color(0xFF10141A),
++            1f to Color(0xFF1D252D)), CircleShape)
++        .innerShadow(CircleShape, Shadow(radius = 6.dp, color = Color(0xDD020308), offset = DpOffset(1.dp, 3.dp)))
++        .innerShadow(CircleShape, Shadow(radius = 1.dp, color = Color(0x30FFFFFF), offset = DpOffset(0.dp, (-1).dp)))
++        .padding(horizontal = 10.dp, vertical = 3.dp),
+         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+         verticalAlignment = Alignment.CenterVertically) {
+         Icon(painterResource(if (running) R.drawable.ic_graph_shield else R.drawable.ic_graph_unlocked),
+@@ -96,21 +102,24 @@ internal fun WispConnectControl(running: Boolean, origin: Long?, enabled: Boolea
+     val status = stringResource(if (running) R.string.wisp_running else R.string.wisp_disconnected)
+     val contact = remember { MutableInteractionSource() }
+     val pressed by contact.collectIsPressedAsState()
+-    val push by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 80 else 175), label = "Travel")
+-    val phase by animateFloatAsState(if (running) 1f else 0f, tween(720), label = "Arc")
++    val push by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 100 else 280, easing = if (pressed) FastOutSlowInEasing else CubicBezierEasing(.23f, 1.64f, .45f, 1f)), label = "Travel")
++    val phase by animateFloatAsState(if (running) 1f else 0f, tween(720, easing = CubicBezierEasing(.4f, 0f, .18f, 1f)), label = "Arc")
+     val buzz = wispClick()
+     val face = diameter * .74f
+     val diameterValue = diameter.value
+     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+-        Box(Modifier.size(diameter).relief(g, CircleShape, inset = true), contentAlignment = Alignment.Center) {
++        Box(Modifier.size(diameter).background(g.field, CircleShape)
++            .innerShadow(CircleShape, Shadow(radius = 15.dp, color = g.low, offset = DpOffset(7.dp, 8.dp)))
++            .innerShadow(CircleShape, Shadow(radius = 13.dp, color = g.high, offset = DpOffset((-5).dp, (-6).dp)))
++            .innerShadow(CircleShape, Shadow(radius = 1.dp, color = g.rim, offset = DpOffset(0.dp, (-1).dp))), contentAlignment = Alignment.Center) {
+             Canvas(Modifier.fillMaxSize()) {
+                 val radius = this.size.minDimension / 2
+                 val rail = if (g.dark) Color(0xFF151922) else Color(0xFFABB5C3)
+                 val glow = phase * (1f - phase) * 4
+                 repeat(60) { i ->
+                     rotate(i * 6f) {
+-                        drawLine(g.mute.copy(alpha = .48f), Offset(radius, radius * .033f),
+-                            Offset(radius, radius * .071f), 1.dp.toPx())
++                        drawLine((if (g.dark) Color(0xFF65707D) else Color(0xFF9AA7BA)).copy(alpha = .75f), Offset(radius, radius * .082f),
++                            Offset(radius, radius * .124f), 1.dp.toPx())
+                     }
+                 }
+                 val inset = radius * .134f
+@@ -121,7 +130,11 @@ internal fun WispConnectControl(running: Boolean, origin: Long?, enabled: Boolea
+                 }
+                 arc(282f, rail, .023f)
+                 if (phase > 0f) {
+-                    for (i in 1..5) arc(282f * phase, a.base.copy(alpha = .07f + .06f * glow), .024f + .016f * i)
++                    for (i in 1..10) {
++                        val strength = (11 - i) / 10f
++                        arc(282f * phase, a.base.copy(alpha = (.09f + .1f * glow) * strength * strength),
++                            .023f + .013f * i)
++                    }
+                     arc(282f * phase, a.base, .023f)
+                     rotate(129f + 282f * phase) {
+                         drawCircle(a.bright, radius * .019f, Offset(2 * radius - inset, radius))
+@@ -134,19 +147,30 @@ internal fun WispConnectControl(running: Boolean, origin: Long?, enabled: Boolea
+                 translationY = 4.dp.toPx() * push
+                 scaleX = 1f - push * .026f
+                 scaleY = scaleX
+-            }.dropShadow(CircleShape, Shadow(radius = 17.dp, color = g.low, offset = DpOffset(6.dp, 13.dp)))
++            }.dropShadow(CircleShape, Shadow(radius = 16.dp, color = lerp(g.low, Color(0xAB090B11), phase), offset = DpOffset(5.dp, 14.dp)))
+                 .dropShadow(CircleShape, Shadow(radius = 16.dp, color = g.high, offset = DpOffset((-5).dp, (-7).dp)))
+-                .dropShadow(CircleShape, Shadow(radius = 25.dp, color = a.base.copy(alpha = phase * .34f)))
++                .dropShadow(CircleShape, Shadow(radius = 24.dp, color = a.base.copy(alpha = phase * .34f)))
+                 .dropShadow(CircleShape, Shadow(radius = 0.dp, color = side, offset = DpOffset(0.dp, (6 - 5 * push).dp)))
+                 .clip(CircleShape).background(g.panel)
+-                .background(Brush.linearGradient(listOf(a.bright, a.base, a.deep)), alpha = phase)
+-                .border(1.dp, Color.White.copy(alpha = .1f + .25f * phase), CircleShape)
++                .drawBehind {
++                    val w = size.width
++                    drawRect(Brush.linearGradient(0f to a.bright, .5f to a.base, .94f to a.deep,
++                        start = Offset(w * .10f, -w * .07f), end = Offset(w * .90f, w * 1.07f)), alpha = phase)
++                    drawRect(Brush.radialGradient(listOf(Color(0x48FFFFFF), Color.Transparent),
++                        center = Offset(w * .38f, w * .95f), radius = w * .55f), alpha = phase)
++                }
++                .innerShadow(CircleShape, Shadow(radius = 2.dp, color = Color.White.copy(alpha = .115f + .245f * phase),
++                    offset = DpOffset(1.dp, 2.dp)))
++                .innerShadow(CircleShape, Shadow(radius = 7.dp, color = Color(0x18000000),
++                    offset = DpOffset((-2).dp, (-4).dp)))
++                .innerShadow(CircleShape, Shadow(radius = 2.dp, color = Color(0x3BFFFFFF),
++                    offset = DpOffset(0.dp, (-1).dp)))
+                 .semantics { stateDescription = status }
+                 .clickable(interactionSource = contact, indication = null, enabled = enabled,
+                     role = Role.Button) { buzz(); onClick() }
+                 .padding(horizontal = 10.dp),
+                 horizontalAlignment = Alignment.CenterHorizontally,
+-                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
++                verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically)) {
+                 Icon(painterResource(R.drawable.ic_graph_power), null, Modifier.size((face * .27f).coerceIn(36.dp, 63.dp)),
+                     tint = lerp(g.ink, g.onAccent, phase))
+                 Text(stringResource(if (running) R.string.wisp_disconnect else if (chooseServer)
+@@ -155,7 +179,7 @@ internal fun WispConnectControl(running: Boolean, origin: Long?, enabled: Boolea
+                     lineHeight = 20.sp, textAlign = TextAlign.Center)
+             }
+         }
+-        Box(Modifier.offset(y = -(diameter * .075f))) {
++        Box(Modifier.offset(y = -(diameter * .08f))) {
+             key(origin, running) { SessionDisplay(running, origin, diameter) }
+         }
+     }
+diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
+index 743a959..f8db877 100755
+--- a/WispVPN/build-graphite.sh
++++ b/WispVPN/build-graphite.sh
+@@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
+   export PATH="$(go env GOPATH)/bin:$PATH"
+   test -s assets/geoip.dat && test -s assets/geosite.dat || { echo "Missing bundled assets" >&2; exit 1; }
+   gomobile init
+-  gomobile bind -v -androidapi 24 -target=android -trimpath \
++  gomobile bind -v -androidapi 24 -target=android/arm64 -trimpath \
+       -ldflags='-s -w -buildid= -checklinkname=0' ./
+   cp libv2ray.aar ../V2rayNG/app/libs/
+ )
+@@ -50,7 +50,7 @@ test -n "$apk"
+ tools="$ANDROID_HOME/build-tools/37.0.0"
+ "$tools/zipalign" -c -P 16 4 "$apk"
+ "$tools/aapt" dump badging "$apk" > "$work/badging"
+-grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000759' versionName='2.3.11-wisp.9'" "$work/badging"
+ for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
+   unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
+ done
