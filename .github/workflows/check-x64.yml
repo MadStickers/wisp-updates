@@ -55,7 +55,7 @@ jobs:
         working-directory: WispVPN
         shell: bash
         run: |
-          sed -i 's@android/arm64@android/amd64@g;s/arm64-v8a/x86_64/g' build-graphite.sh
+          sed -i 's@android/arm64@android/amd64@g;/wisp\.5_arm64-v8a.apk/!s/arm64-v8a/x86_64/g' build-graphite.sh
           bash build-graphite.sh
       - name: Save test reports
         if: always()
