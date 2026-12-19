@@ -1,5 +1,5 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..d33f2ef 100644
+index 91eae46..9ccb6a6 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
 @@ -13,8 +13,8 @@ android {
@@ -8,11 +8,133 @@ index 91eae46..d33f2ef 100644
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 761
-+        versionName = "2.3.11-wisp.11"
++        versionCode = 762
++        versionName = "2.3.11-wisp.12"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
+index fbece27..a4c9322 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Components.kt
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.compose
+ 
++import com.v2ray.ang.ui.main.LocalDetailPalette
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.animation.expandVertically
+@@ -287,6 +288,8 @@ fun ReorderableListItem(
+     val elevation by reorderableElevation(isDragging)
+     Surface(
+         modifier = Modifier.fillMaxWidth(),
++        color = if (LocalDetailPalette.current != null) androidx.compose.ui.graphics.Color.Transparent
++            else MaterialTheme.colorScheme.surface,
+         shadowElevation = elevation
+     ) {
+         Row(
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Dialog.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Dialog.kt
+index 8252b01..602a4e9 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Dialog.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/Dialog.kt
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.compose
+ 
++import com.v2ray.ang.ui.main.detailTile
+ import android.graphics.Bitmap
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.clickable
+@@ -224,6 +225,7 @@ fun <T> SelectListDialog(
+                     Row(
+                         modifier = Modifier
+                             .fillMaxWidth()
++                            .then(if (isSelected) Modifier.detailTile(inset = true, outer = false) else Modifier)
+                             .then(
+                                 if (showRadio) Modifier.selectable(
+                                     selected = isSelected,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/FormFields.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/FormFields.kt
+index 1530fcb..6c7b91a 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/FormFields.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/FormFields.kt
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.compose
+ 
++import com.v2ray.ang.ui.main.LocalDetailPalette
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+@@ -59,7 +60,8 @@ fun FormTextField(
+             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+             colors = OutlinedTextFieldDefaults.colors(
+                 focusedContainerColor = Color.Transparent,
+-                unfocusedContainerColor = Color.Transparent,
++                unfocusedContainerColor = LocalDetailPalette.current?.field ?: Color.Transparent,
++                unfocusedBorderColor = LocalDetailPalette.current?.rim ?: MaterialTheme.colorScheme.outline,
+                 cursorColor = MaterialTheme.colorScheme.secondary,
+                 selectionColors = TextSelectionColors(
+                     handleColor = MaterialTheme.colorScheme.secondary,
+@@ -113,7 +115,8 @@ fun FormDropdownField(
+             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+             colors = OutlinedTextFieldDefaults.colors(
+                 focusedContainerColor = Color.Transparent,
+-                unfocusedContainerColor = Color.Transparent,
++                unfocusedContainerColor = LocalDetailPalette.current?.field ?: Color.Transparent,
++                unfocusedBorderColor = LocalDetailPalette.current?.rim ?: MaterialTheme.colorScheme.outline,
+                 cursorColor = MaterialTheme.colorScheme.secondary,
+                 selectionColors = TextSelectionColors(
+                     handleColor = MaterialTheme.colorScheme.secondary,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SettingsItem.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SettingsItem.kt
+index 98d6841..90ef04f 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SettingsItem.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/compose/SettingsItem.kt
+@@ -1,5 +1,9 @@
+ package com.v2ray.ang.ui.compose
+ 
++import com.v2ray.ang.ui.main.LocalDetailPalette
++import com.v2ray.ang.ui.main.detailTile
++import com.v2ray.ang.ui.main.DetailSwitch
++import androidx.compose.foundation.selection.toggleable
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+@@ -52,6 +56,7 @@ fun CollapsiblePreferenceGroupHeader(
+     Row(
+         modifier = modifier
+             .fillMaxWidth()
++            .detailTile(inset = expanded)
+             .clickable { onExpandedChange(!expanded) }
+             .padding(horizontal = 16.dp, vertical = 12.dp),
+         verticalAlignment = Alignment.CenterVertically
+@@ -81,6 +86,7 @@ private fun SettingsItemRow(
+     enabled: Boolean,
+     onClick: (() -> Unit)?,
+     modifier: Modifier = Modifier,
++    switchAction: Modifier = Modifier,
+     trailing: @Composable (() -> Unit)? = null
+ ) {
+     val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface
+@@ -91,6 +97,7 @@ private fun SettingsItemRow(
+     Row(
+         modifier = modifier
+             .fillMaxWidth()
++            .detailTile().then(switchAction)
+             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+             .padding(16.dp),
+         verticalAlignment = Alignment.CenterVertically
+@@ -243,6 +250,13 @@ fun SettingsSwitchItem(
+     modifier: Modifier = Modifier,
+     enabled: Boolean = true
+ ) {
++    if (LocalDetailPalette.current != null) {
++        SettingsItemRow(icon, title, summary, enabled, null, modifier,
++            switchAction = Modifier.toggleable(checked, enabled = enabled,
++                role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange)
++        ) { DetailSwitch(checked, enabled) }
++        return
++    }
+     SettingsItemRow(
+         icon = icon,
+         title = title,
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
 index b0f98ed..f42fbc5 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
@@ -104,6 +226,89 @@ index b0f98ed..f42fbc5 100644
          if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
          if (visible.isEmpty() && !loading) item("empty") {
              Text(stringResource(R.string.graph_no_apps), color = g.sub)
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphDetails.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphDetails.kt
+new file mode 100644
+index 0000000..fb88f47
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphDetails.kt
+@@ -0,0 +1,77 @@
++package com.v2ray.ang.ui.main
++
++import androidx.compose.animation.core.animateDpAsState
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import com.v2ray.ang.R
++
++internal val LocalDetailPalette = staticCompositionLocalOf<Graphite?> { null }
++
++@Composable
++internal fun GraphDetails(body: @Composable () -> Unit) {
++    GraphiteTheme {
++        val g = LocalGraph.current
++        CompositionLocalProvider(LocalDetailPalette provides g) {
++            MaterialTheme(
++                colorScheme = MaterialTheme.colorScheme.copy(
++                    background = g.mid, onBackground = g.text, surfaceVariant = g.top,
++                    surfaceContainerHigh = g.mid, surfaceContainerHighest = g.top,
++                    primaryContainer = g.field, onPrimaryContainer = g.ink,
++                    secondaryContainer = g.field, onSecondaryContainer = g.text
++                ),
++                shapes = MaterialTheme.shapes.copy(
++                    extraSmall = RoundedCornerShape(14.dp), small = RoundedCornerShape(16.dp),
++                    medium = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(26.dp)
++                ), content = body
++            )
++        }
++    }
++}
++
++@Composable
++internal fun DetailHeader(title: String, onBackClick: () -> Unit, isLoading: Boolean = false,
++    actions: @Composable RowScope.() -> Unit = {}) {
++    val g = LocalGraph.current
++    Column(Modifier.statusBarsPadding().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
++        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
++            verticalAlignment = Alignment.CenterVertically) {
++            GraphTool(R.drawable.ic_graph_back, stringResource(R.string.acc_back), onBackClick)
++            Text(title, Modifier.weight(1f).padding(horizontal = 12.dp),
++                fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = g.text)
++            CompositionLocalProvider(LocalContentColor provides g.ink) { actions() }
++        }
++        if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
++    }
++}
++
++@Composable
++internal fun Modifier.detailTile(inset: Boolean = false, outer: Boolean = true): Modifier {
++    val g = LocalDetailPalette.current ?: return this
++    val shape = RoundedCornerShape(18.dp)
++    val base = if (outer) padding(horizontal = 16.dp, vertical = 7.dp) else this
++    return base.relief(g, shape, inset = inset, small = true).clip(shape)
++}
++
++@Composable
++internal fun DetailSwitch(checked: Boolean, enabled: Boolean = true) {
++    val g = LocalGraph.current
++    val x by animateDpAsState(if (checked) 20.dp else 0.dp, label = "thumb")
++    Box(Modifier.size(46.dp, 26.dp).relief(g, CircleShape, inset = true)
++        .background(if (checked && enabled) g.accent.base.copy(alpha = .27f) else g.field, CircleShape)
++        .padding(3.dp)) {
++        val thumb = Modifier.offset(x = x).size(20.dp)
++        Box(if (checked && enabled) thumb.background(g.accent.face, CircleShape)
++            else thumb.background(g.mute.copy(alpha = if (enabled) 1f else .5f), CircleShape))
++    }
++}
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
 index 3990b39..763df9f 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
@@ -777,11 +982,343 @@ index 081e821..e362d93 100644
 +            if (!enabled) ALL else if (bypass) EXCEPT else ONLY
 +    }
 +}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/GraphRuleLabels.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/GraphRuleLabels.kt
+new file mode 100644
+index 0000000..2ac95dc
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/GraphRuleLabels.kt
+@@ -0,0 +1,39 @@
++package com.v2ray.ang.ui.routing
++
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.res.stringArrayResource
++import com.v2ray.ang.R
++
++// Match only exact preset identifiers. Never write a translated name into the rule.
++private val presetNames = listOf(
++    "阻断udp443",
++    "代理Google",
++    "绕过局域网IP",
++    "绕过局域网域名",
++    "绕过中国公共DNSIP",
++    "绕过中国公共DNS域名",
++    "代理海外公共DNSIP",
++    "代理海外公共DNS域名",
++    "代理GFW",
++    "代理IP",
++    "最终代理",
++    "最终直连",
++    "绕过bittorrent",
++    "绕过中国IP",
++    "绕过中国域名",
++    "Block udp443",
++    "Bypass Iran IP",
++    "Bypass Iran domains",
++    "Bypass Russia IP",
++    "Bypass Russia domains",
++    "Bypass bittorrent",
++    "Direct LAN IP",
++    "Direct LAN domains",
++)
++
++internal fun presetLabel(name: String, labels: Array<String>): String =
++    labels.getOrNull(presetNames.indexOf(name)) ?: name
++
++@Composable
++internal fun ruleLabel(name: String): String =
++    presetLabel(name, stringArrayResource(R.array.graph_rule_labels))
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingEditActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingEditActivity.kt
+index 6dfd4f3..979cb70 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingEditActivity.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingEditActivity.kt
+@@ -1,5 +1,9 @@
+ package com.v2ray.ang.ui.routing
+ 
++import com.v2ray.ang.ui.main.GraphDetails
++import com.v2ray.ang.ui.main.DetailHeader
++import com.v2ray.ang.ui.main.LocalGraph
++import androidx.compose.foundation.background
+ import android.app.Activity
+ import android.os.Bundle
+ import androidx.activity.compose.rememberLauncherForActivityResult
+@@ -41,7 +45,6 @@ import com.v2ray.ang.extension.toastSuccess
+ import com.v2ray.ang.handler.SettingsManager
+ import com.v2ray.ang.ui.apppicker.AppPickerActivity
+ import com.v2ray.ang.ui.base.BaseComponentActivity
+-import com.v2ray.ang.ui.compose.AppTopBar
+ import com.v2ray.ang.ui.compose.DeleteConfirmDialog
+ import com.v2ray.ang.ui.compose.FormDropdownField
+ import com.v2ray.ang.ui.compose.FormTextField
+@@ -72,15 +75,17 @@ class RoutingEditActivity : BaseComponentActivity() {
+ 
+     @Composable
+     override fun ScreenContent() {
+-        RoutingEditScreen(
+-            position = position,
+-            initial = initial,
+-            outboundSuggestions = outboundSuggestions,
+-            canUseProcess = canUseProcess,
+-            onBackClick = { finish() },
+-            onSave = { saveServer(it) },
+-            onDelete = { deleteServer() }
+-        )
++        GraphDetails {
++            RoutingEditScreen(
++                position = position,
++                initial = initial,
++                outboundSuggestions = outboundSuggestions,
++                canUseProcess = canUseProcess,
++                onBackClick = { finish() },
++                onSave = { saveServer(it) },
++                onDelete = { deleteServer() }
++            )
++        }
+     }
+ 
+     private fun saveServer(rulesetItem: RulesetItem): Boolean {
+@@ -121,7 +126,10 @@ fun RoutingEditScreen(
+     val processSelectTitle = stringResource(R.string.routing_settings_process_select)
+     val scrollState = rememberScrollState()
+ 
+-    var remarks by rememberSaveable { mutableStateOf(initial?.remarks ?: "") }
++    val originalName = initial?.remarks.orEmpty()
++    val displayName = ruleLabel(originalName)
++    var editedName by rememberSaveable { mutableStateOf<String?>(null) }
++    val remarks = editedName ?: displayName
+     var isRemarksError by rememberSaveable { mutableStateOf(false) }
+     var locked by rememberSaveable { mutableStateOf(initial?.locked == true) }
+     var domain by rememberSaveable { mutableStateOf(initial?.domain?.joinToString(",") ?: "") }
+@@ -148,7 +156,7 @@ fun RoutingEditScreen(
+     fun buildRuleset(): RulesetItem {
+         val rulesetItem = SettingsManager.getRoutingRuleset(position) ?: RulesetItem()
+         rulesetItem.apply {
+-            this.remarks = remarks
++            this.remarks = editedName ?: originalName
+             this.locked = locked
+             this.domain = domain.nullIfBlank()
+                 ?.split(",")
+@@ -177,10 +185,14 @@ fun RoutingEditScreen(
+         return rulesetItem
+     }
+ 
++    val graph = LocalGraph.current
+     Scaffold(
++        modifier = Modifier.background(graph.panel),
++        containerColor = androidx.compose.ui.graphics.Color.Transparent,
++        contentColor = graph.text,
+         contentWindowInsets = WindowInsets(0),
+         topBar = {
+-            AppTopBar(
++            DetailHeader(
+                 title = stringResource(R.string.routing_settings_rule_title),
+                 onBackClick = onBackClick,
+                 actions = {
+@@ -223,7 +235,7 @@ fun RoutingEditScreen(
+             FormTextField(
+                 label = stringResource(R.string.sub_setting_remarks),
+                 value = remarks,
+-                onValueChange = { remarks = it },
++                onValueChange = { editedName = it },
+                 isError = isRemarksError
+             )
+             SettingsSwitchItem(
+@@ -317,7 +329,7 @@ fun RoutingEditScreen(
+         if (showDeleteConfirm) {
+             DeleteConfirmDialog(
+                 message = stringResource(R.string.confirm_delete_routing_rule),
+-                itemName = initial?.remarks.orEmpty(),
++                itemName = displayName,
+                 onConfirm = onDelete,
+                 onDismiss = { showDeleteConfirm = false }
+             )
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingSettingActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingSettingActivity.kt
+index 0be6380..2b03d3d 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingSettingActivity.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/routing/RoutingSettingActivity.kt
+@@ -1,5 +1,14 @@
+ package com.v2ray.ang.ui.routing
+ 
++import com.v2ray.ang.ui.main.DetailSwitch
++import com.v2ray.ang.ui.main.detailTile
++import androidx.compose.foundation.selection.toggleable
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.contentDescription
++import com.v2ray.ang.ui.main.GraphDetails
++import com.v2ray.ang.ui.main.DetailHeader
++import com.v2ray.ang.ui.main.LocalGraph
++import androidx.compose.foundation.background
+ import android.content.Intent
+ import android.os.Bundle
+ import androidx.activity.viewModels
+@@ -52,7 +61,6 @@ import com.v2ray.ang.handler.MmkvManager
+ import com.v2ray.ang.handler.SettingsManager
+ import com.v2ray.ang.ui.base.HelperBaseComponentActivity
+ import com.v2ray.ang.ui.compose.AppDropdownMenuItems
+-import com.v2ray.ang.ui.compose.AppTopBar
+ import com.v2ray.ang.ui.compose.ItemDivider
+ import com.v2ray.ang.ui.compose.NavigationBarsBottomPadding
+ import com.v2ray.ang.ui.compose.ReorderableListItem
+@@ -96,23 +104,25 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
+ 
+     @Composable
+     override fun ScreenContent() {
+-        RoutingSettingScreen(
+-            viewModel = viewModel,
+-            domainStrategyState = domainStrategyState,
+-            onBackClick = { finish() },
+-            onAddRule = { startActivity(Intent(this, RoutingEditActivity::class.java)) },
+-            onEditRule = { position ->
+-                startActivity(Intent(this, RoutingEditActivity::class.java).putExtra("position", position))
+-            },
+-            onDomainStrategySelected = { value ->
+-                MmkvManager.encodeSettings(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY, value)
+-                domainStrategyState.value = value
+-            },
+-            onImportPredefined = { type -> importPredefined(type) },
+-            onImportClipboard = { importFromClipboard() },
+-            onImportQRcode = { importQRcode() },
+-            onExportClipboard = { export2Clipboard() }
+-        )
++        GraphDetails {
++            RoutingSettingScreen(
++                viewModel = viewModel,
++                domainStrategyState = domainStrategyState,
++                onBackClick = { finish() },
++                onAddRule = { startActivity(Intent(this, RoutingEditActivity::class.java)) },
++                onEditRule = { position ->
++                    startActivity(Intent(this, RoutingEditActivity::class.java).putExtra("position", position))
++                },
++                onDomainStrategySelected = { value ->
++                    MmkvManager.encodeSettings(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY, value)
++                    domainStrategyState.value = value
++                },
++                onImportPredefined = { type -> importPredefined(type) },
++                onImportClipboard = { importFromClipboard() },
++                onImportQRcode = { importQRcode() },
++                onExportClipboard = { export2Clipboard() }
++            )
++        }
+     }
+ 
+     override fun onResume() {
+@@ -215,10 +225,14 @@ fun RoutingSettingScreen(
+         viewModel.move(fromIndex, toIndex)
+     }
+ 
++    val graph = LocalGraph.current
+     Scaffold(
++        modifier = Modifier.background(graph.panel),
++        containerColor = androidx.compose.ui.graphics.Color.Transparent,
++        contentColor = graph.text,
+         contentWindowInsets = WindowInsets(0),
+         topBar = {
+-            AppTopBar(
++            DetailHeader(
+                 title = stringResource(R.string.routing_settings_title),
+                 onBackClick = onBackClick,
+                 actions = {
+@@ -275,8 +289,8 @@ fun RoutingSettingScreen(
+             item {
+                 Text(
+                     text = stringResource(R.string.routing_settings_rule_title),
+-                    style = MaterialTheme.typography.bodyLarge,
+-                    modifier = Modifier.padding(16.dp)
++                    style = MaterialTheme.typography.titleSmall, color = graph.ink,
++                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                 )
+             }
+ 
+@@ -298,7 +312,7 @@ fun RoutingSettingScreen(
+                             }
+                         )
+                     }
+-                    ItemDivider()
++
+                 }
+             }
+         }
+@@ -325,18 +339,21 @@ private fun RoutingRulesetItem(
+     onEdit: () -> Unit,
+     onEnabledChange: (Boolean) -> Unit
+ ) {
++    val label = ruleLabel(ruleset.remarks.orEmpty()).ifBlank { stringResource(R.string.routing_settings_rule_title) }
++    val active = ruleset.enabled ?: false
++    val g = LocalGraph.current
+     Row(
+         modifier = Modifier
+             .fillMaxWidth()
+-            .padding(horizontal = 16.dp),
++            .detailTile(inset = active).padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+         verticalAlignment = Alignment.CenterVertically
+     ) {
+         Column(modifier = Modifier.weight(1f)) {
+             Row(verticalAlignment = Alignment.CenterVertically) {
+                 Text(
+-                    text = ruleset.remarks ?: "",
++                    text = label,
+                     style = MaterialTheme.typography.bodyLarge,
+-                    maxLines = 1,
++                    maxLines = 2,
+                     overflow = TextOverflow.Ellipsis
+                 )
+                 if (ruleset.locked == true) {
+@@ -365,7 +382,7 @@ private fun RoutingRulesetItem(
+                 Text(
+                     text = ruleset.outboundTag,
+                     style = MaterialTheme.typography.labelMedium,
+-                    color = colorConfigType
++                    color = g.ink
+                 )
+             }
+         }
+@@ -377,19 +394,13 @@ private fun RoutingRulesetItem(
+             IconButton(onClick = onEdit) {
+                 Icon(
+                     painter = painterResource(R.drawable.ic_edit_24dp),
+-                    contentDescription = stringResource(R.string.acc_edit)
++                    contentDescription = stringResource(R.string.acc_edit) + " · " + label
+                 )
+             }
+             Spacer(modifier = Modifier.height(4.dp))
+-            Switch(
+-                checked = ruleset.enabled ?: false,
+-                onCheckedChange = onEnabledChange,
+-                modifier = Modifier.scale(0.7f),
+-                colors = SwitchDefaults.colors(
+-                    checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
+-                    checkedTrackColor = MaterialTheme.colorScheme.secondary
+-                )
+-            )
++            Box(Modifier.size(52.dp, 48.dp).semantics { contentDescription = label }
++                .toggleable(active, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onEnabledChange),
++                contentAlignment = Alignment.Center) { DetailSwitch(active) }
+         }
+     }
+ }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/settings/SettingsActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/settings/SettingsActivity.kt
-index 93a4818..7492d9a 100644
+index 93a4818..92fd1eb 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/settings/SettingsActivity.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/settings/SettingsActivity.kt
-@@ -49,7 +49,6 @@ import com.v2ray.ang.ui.compose.SettingsEditItem
+@@ -1,5 +1,11 @@
+ package com.v2ray.ang.ui.settings
+ 
++import androidx.compose.foundation.layout.consumeWindowInsets
++import androidx.compose.foundation.layout.imePadding
++import com.v2ray.ang.ui.main.GraphDetails
++import com.v2ray.ang.ui.main.DetailHeader
++import com.v2ray.ang.ui.main.LocalGraph
++import androidx.compose.foundation.background
+ import android.content.ActivityNotFoundException
+ import android.content.Intent
+ import android.os.Build
+@@ -42,14 +48,12 @@ import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
+ import com.v2ray.ang.handler.SettingsChangeManager
+ import com.v2ray.ang.root.RootManager
+ import com.v2ray.ang.ui.base.BaseComponentActivity
+-import com.v2ray.ang.ui.compose.AppTopBar
+ import com.v2ray.ang.ui.compose.CollapsiblePreferenceGroupHeader
+ import com.v2ray.ang.ui.compose.NavigationBarsSpacer
+ import com.v2ray.ang.ui.compose.SettingsEditItem
  import com.v2ray.ang.ui.compose.SettingsListItem
  import com.v2ray.ang.ui.compose.SettingsMenuItem
  import com.v2ray.ang.ui.compose.SettingsSwitchItem
@@ -789,7 +1326,28 @@ index 93a4818..7492d9a 100644
  import com.v2ray.ang.ui.compose.verticalScrollbar
  import com.v2ray.ang.util.LogUtil
  import com.v2ray.ang.util.Utils
-@@ -156,15 +155,11 @@ fun SettingsScreen(
+@@ -85,12 +89,14 @@ class SettingsActivity : BaseComponentActivity() {
+ 
+     @Composable
+     override fun ScreenContent() {
+-        SettingsScreen(
+-            viewModel = viewModel,
+-            onBackClick = { finish() },
+-            onModeHelpClicked = { Utils.openUri(this, AppConfig.APP_WIKI_MODE) },
+-            onSystemVpnSettingsClicked = ::openSystemVpnSettings
+-        )
++        GraphDetails {
++            SettingsScreen(
++                viewModel = viewModel,
++                onBackClick = { finish() },
++                onModeHelpClicked = { Utils.openUri(this, AppConfig.APP_WIKI_MODE) },
++                onSystemVpnSettingsClicked = ::openSystemVpnSettings
++            )
++        }
+     }
+ }
+ 
+@@ -156,15 +162,11 @@ fun SettingsScreen(
  
      var speedEnabled by rememberMmkvBool(AppConfig.PREF_SPEED_ENABLED, false)
      var confirmRemove by rememberMmkvBool(AppConfig.PREF_CONFIRM_REMOVE, false)
@@ -805,7 +1363,7 @@ index 93a4818..7492d9a 100644
  
      var ipv6Enabled by rememberMmkvBool(AppConfig.PREF_IPV6_ENABLED, false)
      var preferIpv6 by rememberMmkvBool(AppConfig.PREF_PREFER_IPV6, false)
-@@ -187,18 +182,9 @@ fun SettingsScreen(
+@@ -187,18 +189,9 @@ fun SettingsScreen(
      val effectiveLocalProxy = enableLocalProxy || localProxyForced
      val muxXudpConcurrencyInt = muxXudpConcurrency.toIntOrNull() ?: AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt()
  
@@ -824,7 +1382,34 @@ index 93a4818..7492d9a 100644
      val bypassLanEntries = stringArrayResource(R.array.vpn_bypass_lan).toList()
      val bypassLanValues = stringArrayResource(R.array.vpn_bypass_lan_value).toList()
      val interfaceAddrEntries = stringArrayResource(R.array.vpn_interface_address).toList()
-@@ -253,34 +239,6 @@ fun SettingsScreen(
+@@ -218,11 +211,15 @@ fun SettingsScreen(
+     val modeEntries = stringArrayResource(R.array.mode_entries).toList()
+     val modeValues = stringArrayResource(R.array.mode_value).toList()
+ 
++    val graph = LocalGraph.current
+     Scaffold(
++        modifier = Modifier.background(graph.panel),
++        containerColor = androidx.compose.ui.graphics.Color.Transparent,
++        contentColor = graph.text,
+         contentWindowInsets = WindowInsets(0),
+         topBar = {
+-            AppTopBar(
+-                title = stringResource(R.string.title_settings),
++            DetailHeader(
++                title = stringResource(R.string.wisp_advanced_options),
+                 onBackClick = onBackClick,
+                 isLoading = isLoading
+             )
+@@ -231,7 +228,7 @@ fun SettingsScreen(
+         Column(
+             modifier = Modifier
+                 .fillMaxSize()
+-                .padding(innerPadding)
++                .padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
+                 .verticalScrollbar(scrollState)
+                 .verticalScroll(scrollState)
+         ) {
+@@ -253,34 +250,6 @@ fun SettingsScreen(
                      checked = confirmRemove,
                      onCheckedChange = { confirmRemove = it }
                  )
@@ -859,7 +1444,7 @@ index 93a4818..7492d9a 100644
                  SettingsListItem(
                      title = stringResource(R.string.title_language),
                      entries = languageEntries,
-@@ -291,16 +249,6 @@ fun SettingsScreen(
+@@ -291,16 +260,6 @@ fun SettingsScreen(
                          AppLocaleManager.setApplicationLanguage(it)
                      }
                  )
@@ -877,10 +1462,10 @@ index 93a4818..7492d9a 100644
  
              CollapsiblePreferenceGroupHeader(
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
-index a09ad0c..cb1d9be 100644
+index a09ad0c..01f4a96 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">عبر VPN</string>
      <string name="graph_direct">مباشر</string>
      <string name="graph_no_apps">لم يتم العثور على تطبيقات</string>
@@ -890,12 +1475,37 @@ index a09ad0c..cb1d9be 100644
 +    <string name="graph_only_label">المحددة فقط</string>
 +    <string name="graph_except_label">باستثناء المحددة</string>
 +    <string name="graph_empty_rule">لم يتم تحديد تطبيقات. الكل يستخدم VPN.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
-index fcfb753..7e650aa 100644
+index fcfb753..aadb0d0 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">VPN ilə</string>
      <string name="graph_direct">Birbaşa</string>
      <string name="graph_no_apps">Tətbiq tapılmadı</string>
@@ -905,12 +1515,37 @@ index fcfb753..7e650aa 100644
 +    <string name="graph_only_label">Yalnız seçilmişlər</string>
 +    <string name="graph_except_label">Seçilmişlərdən başqa</string>
 +    <string name="graph_empty_rule">Heç nə seçilməyib. Hamısı VPN istifadə edir.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
-index 7f8a925..2828abf 100644
+index 7f8a925..c25fa01 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">VPN দিয়ে</string>
      <string name="graph_direct">সরাসরি</string>
      <string name="graph_no_apps">কোনো অ্যাপ পাওয়া যায়নি</string>
@@ -920,12 +1555,37 @@ index 7f8a925..2828abf 100644
 +    <string name="graph_only_label">শুধু নির্বাচিত অ্যাপ</string>
 +    <string name="graph_except_label">নির্বাচিত অ্যাপ বাদে</string>
 +    <string name="graph_empty_rule">কিছুই নির্বাচিত নয়। সব অ্যাপ VPN ব্যবহার করে।</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
-index b598ba5..68560a8 100644
+index b598ba5..b9d189c 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">وە VPN</string>
      <string name="graph_direct">ڕاستەوخۆ</string>
      <string name="graph_no_apps">برنامە پەیدا نَبی</string>
@@ -935,12 +1595,37 @@ index b598ba5..68560a8 100644
 +    <string name="graph_only_label">فقط انتخابی‌ها</string>
 +    <string name="graph_except_label">غیر از انتخابی‌ها</string>
 +    <string name="graph_empty_rule">چیزی انتخاب نیبو. همه با VPN.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
-index 3935beb..e0771c4 100644
+index 3935beb..3b33286 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">از طریق VPN</string>
      <string name="graph_direct">مستقیم</string>
      <string name="graph_no_apps">برنامه‌ای پیدا نشد</string>
@@ -950,12 +1635,37 @@ index 3935beb..e0771c4 100644
 +    <string name="graph_only_label">فقط انتخاب‌شده‌ها</string>
 +    <string name="graph_except_label">به‌جز انتخاب‌شده‌ها</string>
 +    <string name="graph_empty_rule">چیزی انتخاب نشده است. همه از VPN استفاده می‌کنند.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-index f219fad..e0de22c 100644
+index f219fad..90fc302 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-@@ -82,4 +82,10 @@
+@@ -82,4 +82,35 @@
      <string name="graph_via">Через VPN</string>
      <string name="graph_direct">Напрямую</string>
      <string name="graph_no_apps">Приложений не найдено</string>
@@ -965,12 +1675,37 @@ index f219fad..e0de22c 100644
 +    <string name="graph_only_label">Только выбранные</string>
 +    <string name="graph_except_label">Кроме выбранных</string>
 +    <string name="graph_empty_rule">Пока ничего не выбрано, все приложения идут через VPN.</string>
++    <string-array name="graph_rule_labels">
++        <item>Блокировка UDP 443</item>
++        <item>Google через VPN</item>
++        <item>Локальные IP напрямую</item>
++        <item>Локальные домены напрямую</item>
++        <item>Публичные DNS Китая · IP</item>
++        <item>Публичные DNS Китая · домены</item>
++        <item>Зарубежные DNS · IP</item>
++        <item>Зарубежные DNS · домены</item>
++        <item>GFW через VPN</item>
++        <item>IP через VPN</item>
++        <item>Остальной трафик через VPN</item>
++        <item>Остальной трафик напрямую</item>
++        <item>BitTorrent напрямую</item>
++        <item>IP Китая напрямую</item>
++        <item>Домены Китая напрямую</item>
++        <item>Блокировка UDP 443</item>
++        <item>IP Ирана напрямую</item>
++        <item>Домены Ирана напрямую</item>
++        <item>IP России напрямую</item>
++        <item>Домены России напрямую</item>
++        <item>BitTorrent напрямую</item>
++        <item>Локальные IP напрямую</item>
++        <item>Локальные домены напрямую</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
-index 1d4a498..720e681 100644
+index 1d4a498..f7eda11 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">Qua VPN</string>
      <string name="graph_direct">Trực tiếp</string>
      <string name="graph_no_apps">Không tìm thấy ứng dụng</string>
@@ -980,12 +1715,37 @@ index 1d4a498..720e681 100644
 +    <string name="graph_only_label">Chỉ ứng dụng đã chọn</string>
 +    <string name="graph_except_label">Trừ ứng dụng đã chọn</string>
 +    <string name="graph_empty_rule">Chưa chọn ứng dụng. Tất cả dùng VPN.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
-index 627ac2b..8dbf545 100644
+index 627ac2b..62efc19 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">通过 VPN</string>
      <string name="graph_direct">直连</string>
      <string name="graph_no_apps">未找到应用</string>
@@ -995,12 +1755,37 @@ index 627ac2b..8dbf545 100644
 +    <string name="graph_only_label">仅选中应用</string>
 +    <string name="graph_except_label">排除选中应用</string>
 +    <string name="graph_empty_rule">未选择应用，所有应用使用 VPN。</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
-index 2d7f54d..96a9188 100644
+index 2d7f54d..f5627e4 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,35 @@
      <string name="graph_via">透過 VPN</string>
      <string name="graph_direct">直連</string>
      <string name="graph_no_apps">找不到應用程式</string>
@@ -1010,12 +1795,37 @@ index 2d7f54d..96a9188 100644
 +    <string name="graph_only_label">僅選取的應用程式</string>
 +    <string name="graph_except_label">排除選取的應用程式</string>
 +    <string name="graph_empty_rule">尚未選取，所有應用程式使用 VPN。</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-index 73af792..053294d 100644
+index 73af792..2e018a3 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-@@ -84,4 +84,10 @@
+@@ -84,4 +84,35 @@
      <string name="graph_via">Via VPN</string>
      <string name="graph_direct">Direct</string>
      <string name="graph_no_apps">No matching apps</string>
@@ -1025,6 +1835,31 @@ index 73af792..053294d 100644
 +    <string name="graph_only_label">Only selected apps</string>
 +    <string name="graph_except_label">All except selected apps</string>
 +    <string name="graph_empty_rule">No apps selected. All apps use VPN.</string>
++    <string-array name="graph_rule_labels">
++        <item>阻断udp443</item>
++        <item>代理Google</item>
++        <item>绕过局域网IP</item>
++        <item>绕过局域网域名</item>
++        <item>绕过中国公共DNSIP</item>
++        <item>绕过中国公共DNS域名</item>
++        <item>代理海外公共DNSIP</item>
++        <item>代理海外公共DNS域名</item>
++        <item>代理GFW</item>
++        <item>代理IP</item>
++        <item>最终代理</item>
++        <item>最终直连</item>
++        <item>绕过bittorrent</item>
++        <item>绕过中国IP</item>
++        <item>绕过中国域名</item>
++        <item>Block udp443</item>
++        <item>Bypass Iran IP</item>
++        <item>Bypass Iran domains</item>
++        <item>Bypass Russia IP</item>
++        <item>Bypass Russia domains</item>
++        <item>Bypass bittorrent</item>
++        <item>Direct LAN IP</item>
++        <item>Direct LAN domains</item>
++    </string-array>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt
 new file mode 100644
@@ -1077,8 +1912,31 @@ index 4d69b84..0000000
 -        assertEquals(0, nextWispVersionTap(Int.MAX_VALUE))
 -    }
 -}
+diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/routing/GraphRuleLabelsTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/routing/GraphRuleLabelsTest.kt
+new file mode 100644
+index 0000000..69bdb46
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/routing/GraphRuleLabelsTest.kt
+@@ -0,0 +1,17 @@
++package com.v2ray.ang.ui.routing
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++class GraphRuleLabelsTest {
++    @Test fun exactPresetOnly() {
++        val labels = arrayOf("UDP", "Google")
++        assertEquals("Google", presetLabel("代理Google", labels))
++        assertEquals("代理Google 2", presetLabel("代理Google 2", labels))
++        assertEquals("", presetLabel("", labels))
++    }
++
++    @Test fun missingTranslationKeepsName() {
++        assertEquals("代理Google", presetLabel("代理Google", emptyArray()))
++    }
++}
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..925c589 100755
+index 743a959..15a1cbe 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
 @@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
@@ -1095,7 +1953,7 @@ index 743a959..925c589 100755
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000761' versionName='2.3.11-wisp.11'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000762' versionName='2.3.11-wisp.12'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
    unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
  done
