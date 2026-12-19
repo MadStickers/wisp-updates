@@ -14,8 +14,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 50451064156
-          name: Wisp-9-unsigned
+          run-id: 50452428634
+          name: Wisp-9-x64
       - name: Prepare local emulator upgrade pair
         shell: bash
         run: |
@@ -127,8 +127,24 @@ jobs:
           screen('old-home')
           sh('am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','vless://abcdef01-2345-4678-9101-abcdef123456@127.0.0.1:48194?encryption=none#Graphite','-n',pkg+'/com.v2ray.ang.ui.UrlSchemeActivity')
           time.sleep(2)
+          sh('am','force-stop',pkg)
+          launch()
+          locate('Servers')
+          locate('Graphite')
+          locate('Home')
+          locate('Connect')
+          time.sleep(2)
+          sh('uiautomator','dump','/sdcard/request.xml')
+          if 'com.android.vpndialogs' in sh('cat','/sdcard/request.xml'):
+              locate('OK')
+          time.sleep(6)
+          screen('previous-connect')
+          sh('uiautomator','dump','/sdcard/old.xml')
+          print('Previous ARM build connected:', 'Disconnect' in sh('cat','/sdcard/old.xml'))
+          pathlib.Path('reports/previous-crash.txt').write_text(sh('logcat','-b','crash','-d'))
           sh('am','start','-W','-a','android.settings.SETTINGS')
           sh('am','force-stop',pkg)
+          sh('logcat','-b','crash','-c')
           print(run('install','-r','-g','Wisp-Preview-unsigned-test.apk'))
           assert 'versionCode=4000759' in sh('dumpsys','package',pkg)
           launch()
@@ -191,6 +207,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Wisp-9-emulator
+          name: Graphite-native-ui
           path: reports/
           retention-days: 3
