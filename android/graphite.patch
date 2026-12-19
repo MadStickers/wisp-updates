@@ -731,19 +731,34 @@ index a469d38..860bbaf 100644
                  Text(stringResource(title), fontSize = 11.sp, lineHeight = 16.sp, color = tint,
                      fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
-index cec0d0a..d650a24 100644
+index cec0d0a..3954d5a 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  package com.v2ray.ang.ui.main
  
++import androidx.lifecycle.repeatOnLifecycle
 +import com.v2ray.ang.update.WispUpdateAlerts
  import android.content.Intent
  import android.net.VpnService
  import android.os.Build
-@@ -97,23 +98,27 @@ class MainActivity : HelperBaseComponentActivity() {
+@@ -96,24 +98,41 @@ class MainActivity : HelperBaseComponentActivity() {
+ 
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
++        lifecycleScope.launch {
++            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
++                mainViewModel.connectionNotices.collect { event ->
++                    when (event) {
++                        is MainServiceEvent.StateStartSuccess -> toastSuccess(R.string.wisp_running)
++                        MainServiceEvent.StateStopSuccess -> toast(R.string.wisp_disconnected)
++                        is MainServiceEvent.StateStartFailure -> toastError(
++                            event.message?.takeIf { it.isNotBlank() } ?: getString(R.string.wisp_start_failed))
++                        else -> Unit
++                    }
++                }
++            }
++        }
          mainViewModel.onAction(MainAction.Initialize)
 +        mainViewModel.checkReleaseNotes()
 +        try {
@@ -1073,7 +1088,7 @@ index 0ed942b..e9876f2 100644
      fun completeCurrent(id: String): Boolean {
          if (id != current) return false
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
-index 31fc3e4..7936cc5 100644
+index 31fc3e4..d684ce0 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
 @@ -1,5 +1,6 @@
@@ -1083,10 +1098,12 @@ index 31fc3e4..7936cc5 100644
  import android.app.Application
  import androidx.lifecycle.ViewModel
  import androidx.lifecycle.ViewModelProvider
-@@ -113,6 +114,35 @@ class MainViewModel(
+@@ -113,6 +114,37 @@ class MainViewModel(
      private val pendingTestResults = linkedMapOf<String, Long>()
  
      private val testRequests = MainTestRequests()
++    private val _connectionNotices = kotlinx.coroutines.flow.MutableSharedFlow<MainServiceEvent>(extraBufferCapacity = 4)
++    internal val connectionNotices: kotlinx.coroutines.flow.SharedFlow<MainServiceEvent> = _connectionNotices
 +    private var automaticTest: Job? = null
 +    private var deadline: Job? = null
 +    private val _news = MutableStateFlow<Long?>(null)
@@ -1119,7 +1136,7 @@ index 31fc3e4..7936cc5 100644
      private var bulkTestJob: Job? = null
  
      private val initialPageReady = CompletableDeferred<Unit>()
-@@ -136,22 +166,34 @@ class MainViewModel(
+@@ -136,22 +168,31 @@ class MainViewModel(
              is MainServiceEvent.StateRunning -> updateRunningState(true, false, event.startedMs)
              MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
              is MainServiceEvent.StateStartSuccess -> {
@@ -1128,7 +1145,7 @@ index 31fc3e4..7936cc5 100644
 +                val same = uiState.value.isRunning && uiState.value.sessionStartMs == event.startedMs
 +                if (!same || (automaticTest == null && uiState.value.status == MainStatus.Connected)) {
 +                    updateRunningState(true, startedMs = event.startedMs)
-+                    toastSuccess(R.string.wisp_running)
++                    _connectionNotices.tryEmit(event)
 +                    automaticTest = viewModelScope.launch {
 +                        delay(1400)
 +                        if (uiState.value.isRunning && !uiState.value.isTesting &&
@@ -1138,19 +1155,20 @@ index 31fc3e4..7936cc5 100644
              }
  
              is MainServiceEvent.StateStartFailure -> {
-                 if (!event.message.isNullOrBlank()) {
-                     toastError(event.message)
-                 } else {
+-                if (!event.message.isNullOrBlank()) {
+-                    toastError(event.message)
+-                } else {
 -                    toastError(R.string.toast_services_failure)
-+                    toastError(R.string.wisp_start_failed)
-                 }
+-                }
                  updateRunningState(false)
++                _connectionNotices.tryEmit(event)
              }
  
 -            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
 +            MainServiceEvent.StateStopSuccess -> {
-+                if (uiState.value.isRunning) toast(R.string.wisp_disconnected)
++                val wasRunning = uiState.value.isRunning
 +                updateRunningState(false)
++                if (wasRunning) _connectionNotices.tryEmit(event)
 +            }
              is MainServiceEvent.MeasureDelayResult -> {
                  if (!uiState.value.isRunning || !testRequests.completeCurrent(event.requestId)) return
@@ -1158,7 +1176,7 @@ index 31fc3e4..7936cc5 100644
                  _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
              }
  
-@@ -945,8 +987,21 @@ class MainViewModel(
+@@ -945,8 +986,21 @@ class MainViewModel(
      }
  
      fun testCurrentServerRealPing() {
@@ -1181,7 +1199,7 @@ index 31fc3e4..7936cc5 100644
          _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
          dataSource.testCurrentServerRealPing(requestId)
      }
-@@ -983,7 +1038,12 @@ class MainViewModel(
+@@ -983,7 +1037,12 @@ class MainViewModel(
  
      // ---------- Running state ----------
      private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true, startedMs: Long? = null) {
