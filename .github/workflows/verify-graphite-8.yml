@@ -1,0 +1,159 @@
+name: Verify public in-app update from Wisp Preview .5 to Graphite
+on:
+  push:
+    branches: ['release/preview-graphite-8']
+    paths: ['.github/workflows/verify-graphite-8.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Prepare local emulator upgrade pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.5/WispVPN_Preview_2.3.11-wisp.5_arm64-v8a.apk -o old.apk
+          echo '35352597334149a915f33847da33cbcebeeea411213054919b90e988bd7491c2  old.apk' | sha256sum -c -
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          mkdir -p reports
+          timeout 210 sdkmanager 'build-tools;37.0.0' 'emulator' 'system-images;android-34;google_apis;x86_64' >/dev/null
+          SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$SIGN" verify --print-certs old.apk
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.8/WispVPN_Preview_2.3.11-wisp.8_arm64-v8a.apk -o new.apk
+          echo '52c34a704f680e528de108383c92fb191132672f1863b8463c371cd6f9b086fa  new.apk' | sha256sum -c -
+          "$SIGN" verify --print-certs new.apk
+      - name: Create Android 14 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n ui -p "$ANDROID_AVD_HOME/ui.avd" -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          test -s "$ANDROID_AVD_HOME/ui.avd/config.ini"
+          printf "avd.ini.encoding=UTF-8\npath=%s/ui.avd\ntarget=android-34\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/ui.ini"
+          emulator -list-avds | grep -x ui
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
+          emulator -accel-check
+          nohup emulator -avd ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 >reports/emulator.log 2>&1 </dev/null &
+          echo $! >reports/pid
+      - name: Check emulator boot and ARM support
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in {1..50}; do
+            if ! kill -0 "$(cat reports/pid)"; then tail -60 reports/emulator.log; exit 1; fi
+            if timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          timeout 10 adb shell getprop sys.boot_completed | grep 1
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+          adb shell wm size 720x1560
+          adb shell wm density 300
+          adb shell getprop ro.product.cpu.abilist
+      - name: Install previous Preview and test in-place update
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'timeout 8 adb logcat -d -b crash >reports/crash.txt || true; timeout 5 adb emu kill || true' EXIT
+          sleep 14
+          adb shell wm dismiss-keyguard
+          adb shell am start -W -a android.settings.SETTINGS >/dev/null
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb install -g old.apk
+          python3 - <<'PY'
+          import subprocess as sp, time, xml.etree.ElementTree as ET, re, pathlib
+          pkg='com.wispvpn.preview'
+          run=lambda *args:sp.check_output(['adb',*args],timeout=35)
+          sh=lambda *args:run('shell',*args).decode().strip()
+          def launch():
+              sh('am','start','-W','-n',pkg+'/com.v2ray.ang.ui.main.MainActivity')
+              time.sleep(3)
+          def screen(name):
+              pathlib.Path('reports/'+name+'.png').write_bytes(run('exec-out','screencap','-p'))
+          def locate(label, tap=True, tries=6):
+              for _ in range(tries):
+                  sh('uiautomator','dump','/sdcard/tree.xml')
+                  xml=sh('cat','/sdcard/tree.xml')
+                  if not xml.startswith('<'): time.sleep(1); continue
+                  pathlib.Path('reports/last.xml').write_text(xml)
+                  nodes=list(ET.fromstring(xml).iter('node'))
+                  if any(node.get('text')=='Wait' for node in nodes) and 'responding' in xml:
+                      print('Waiting for',nodes[0].get('package'),flush=True)
+                      for node in nodes:
+                          if node.get('text')==('Close app' if 'Pixel Launcher' in xml else 'Wait'):
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                      time.sleep(3)
+                      continue
+                  if 'com.google.android.apps.nexuslauncher' in xml and pkg not in xml:
+                      launch()
+                      continue
+                  for node in nodes:
+                      if label.lower() in [(node.get('text') or '').lower(),(node.get('content-desc') or '').lower()]:
+                          if tap:
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                              time.sleep(1)
+                          print('OK',label,flush=True)
+                          return node
+                  time.sleep(1)
+              print('Last screen', [n.get('text') for n in nodes if n.get('text')],flush=True)
+              screen('failed')
+              raise RuntimeError(label)
+          launch()
+          locate('Settings')
+          locate('Updates')
+          locate('Installed: 2.3.11-wisp.5',False)
+          try:
+              locate('2.3.11-wisp.8',False)
+          except RuntimeError:
+              time.sleep(20)
+              locate('Check for updates')
+              locate('2.3.11-wisp.8',False,12)
+          screen('available')
+          locate('Download update')
+          locate('Ready to install',False,24)
+          screen('ready')
+          # Exercise the Android installer on this disposable emulator only.
+          locate('Install update')
+          time.sleep(2)
+          screen('permission')
+          xml=sh('uiautomator','dump','/sdcard/tree.xml')
+          nodes=list(ET.fromstring(sh('cat','/sdcard/tree.xml')).iter('node'))
+          for node in nodes:
+              if node.get('package')=='com.android.settings' and node.get('class')=='android.widget.Switch' and node.get('checked')=='false':
+                  x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                  sh('input','tap',str((x+r)//2),str((y+b)//2))
+                  time.sleep(2)
+                  sh('input','keyevent','4')
+                  break
+          time.sleep(3)
+          screen('confirmation')
+          locate('Update')
+          for _ in range(30):
+              if 'versionCode=4000758' in sh('dumpsys','package',pkg): break
+              time.sleep(2)
+          assert 'versionCode=4000758' in sh('dumpsys','package',pkg)
+          print('Installed public 4000758 from Wisp updater')
+          launch()
+          locate('Test connection',False)
+          screen('home')
+          locate('Settings')
+          locate('Installed: 2.3.11-wisp.8',False)
+          screen('version')
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-Preview-OTA
+          path: reports/
+          retention-days: 3
