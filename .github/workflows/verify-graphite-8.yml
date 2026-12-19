@@ -150,7 +150,14 @@ jobs:
               time.sleep(2)
           assert 'versionCode=4000758' in sh('dumpsys','package',pkg)
           print('Installed public 4000758 from Wisp updater')
-          launch()
+          time.sleep(5)
+          screen('installed')
+          sh('uiautomator','dump','/sdcard/installer.xml')
+          if 'App installed.' in sh('cat','/sdcard/installer.xml'):
+              locate('Open')
+              time.sleep(4)
+          else:
+              launch()
           locate('Test connection',False)
           screen('home')
           locate('Settings')
