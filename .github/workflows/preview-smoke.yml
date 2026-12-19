@@ -1,0 +1,181 @@
+name: Check Wisp Preview in-place upgrade
+on:
+  push:
+    branches: ['build/preview-graphite-14']
+    paths: ['.github/workflows/preview-smoke.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50482854725
+          name: Wisp-14-unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50469548613
+          name: Wisp-13-unsigned
+          path: previous
+      - name: Prepare local emulator upgrade pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          (cd previous && sha256sum --check SHA256SUMS)
+          cp previous/Wisp-Preview-unsigned.apk old.apk
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          mkdir -p reports
+          timeout 210 sdkmanager 'build-tools;37.0.0' 'emulator' 'system-images;android-34;google_apis;x86_64' >/dev/null
+          SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          # Both emulator-only copies use the same disposable identity.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ui.jks" -storepass android -keypass android -alias ui -dname CN=Emulator -keyalg RSA -validity 2
+          for f in old Wisp-Preview-unsigned; do
+            "$SIGN" sign --ks "$RUNNER_TEMP/ui.jks" --ks-pass pass:android --out "$f-test.apk" "$f.apk"
+            "$SIGN" verify "$f-test.apk"
+          done
+      - name: Create Android 14 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n ui -p "$ANDROID_AVD_HOME/ui.avd" -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          test -s "$ANDROID_AVD_HOME/ui.avd/config.ini"
+          printf "avd.ini.encoding=UTF-8\npath=%s/ui.avd\ntarget=android-34\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/ui.ini"
+          emulator -list-avds | grep -x ui
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
+          emulator -accel-check
+          nohup emulator -avd ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 >reports/emulator.log 2>&1 </dev/null &
+          echo $! >reports/pid
+      - name: Check emulator boot and ARM support
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in {1..50}; do
+            if ! kill -0 "$(cat reports/pid)"; then tail -60 reports/emulator.log; exit 1; fi
+            if timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          timeout 10 adb shell getprop sys.boot_completed | grep 1
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+          adb shell wm size 720x1560
+          adb shell wm density 300
+          adb shell getprop ro.product.cpu.abilist
+      - name: Install previous Preview and test in-place update
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'timeout 8 adb logcat -d -b crash >reports/crash.txt || true; timeout 5 adb emu kill || true' EXIT
+          sleep 14
+          adb shell wm dismiss-keyguard
+          adb shell am start -W -a android.settings.SETTINGS >/dev/null
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb install -g old-test.apk
+          python3 - <<'PY'
+          import subprocess as sp, time, xml.etree.ElementTree as ET, re, pathlib
+          pkg='com.wispvpn.preview'
+          run=lambda *args:sp.check_output(['adb',*args],timeout=35)
+          sh=lambda *args:run('shell',*args).decode().strip()
+          def launch():
+              sh('am','start','-W','-n',pkg+'/com.v2ray.ang.ui.main.MainActivity')
+              time.sleep(3)
+          def screen(name):
+              pathlib.Path('reports/'+name+'.png').write_bytes(run('exec-out','screencap','-p'))
+          def locate(label, tap=True):
+              for _ in range(5):
+                  sh('uiautomator','dump','/sdcard/tree.xml')
+                  xml=sh('cat','/sdcard/tree.xml')
+                  if not xml.startswith('<'): time.sleep(1); continue
+                  pathlib.Path('reports/last.xml').write_text(xml)
+                  nodes=list(ET.fromstring(xml).iter('node'))
+                  if any(node.get('text')=='Wait' for node in nodes) and 'responding' in xml:
+                      print('Waiting for',nodes[0].get('package'),flush=True)
+                      for node in nodes:
+                          if node.get('text')==('Close app' if 'Pixel Launcher' in xml else 'Wait'):
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                      time.sleep(3)
+                      continue
+                  if 'com.google.android.apps.nexuslauncher' in xml and pkg not in xml:
+                      launch()
+                      continue
+                  for node in nodes:
+                      if label in [node.get('text'),node.get('content-desc')]:
+                          if tap:
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                              time.sleep(1)
+                          print('OK',label,flush=True)
+                          return node
+                  time.sleep(1)
+              print('Last screen', [n.get('text') for n in nodes if n.get('text')],flush=True)
+              screen('failed')
+              raise RuntimeError(label)
+          launch()
+          screen("previous")
+          time.sleep(5)
+          locate('Test connection',False)
+          sh('settings','put','secure','show_ime_with_hard_keyboard','1')
+          locate('Apps')
+          locate('Only selected apps')
+          locate('Via VPN')
+          locate('Home')
+          sh('am','start','-W','-a','android.settings.SETTINGS')
+          sh('am','force-stop',pkg)
+          print(run('install','-r','-g','Wisp-Preview-unsigned-test.apk'))
+          assert 'versionCode=4000764' in sh('dumpsys','package',pkg)
+          launch()
+          locate('Done',False)
+          screen('news')
+          locate('Done')
+          locate('Apps')
+          locate('Only selected apps use VPN',False)
+          screen('apps')
+          locate('Search')
+          time.sleep(2)
+          screen('focused')
+          sh('input','text','andr')
+          time.sleep(2)
+          screen('keyboard')
+          locate('Android Accessibility Suite',False)
+          xml=pathlib.Path('reports/last.xml').read_text()
+          assert 'Only selected apps use VPN' not in xml
+          assert 'andr' in xml
+          print('Keyboard state',[l for l in sh('dumpsys','input_method').splitlines() if 'mInputShown' in l])
+          locate('Clear')
+          locate('Only selected apps',False)
+          sh('input','swipe','335','1230','335','370','400')
+          time.sleep(1)
+          locate('Search',False)
+          screen('pinned')
+          locate('Selected apps')
+          time.sleep(1)
+          screen('marked')
+          locate('Settings')
+          locate('Updates')
+          locate('Check for updates',False)
+          screen('updates')
+          sh('am','force-stop',pkg)
+          launch()
+          locate('Test connection',False)
+          screen('reopened')
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-14-emulator
+          path: reports/
+          retention-days: 3
