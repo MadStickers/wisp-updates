@@ -60,6 +60,9 @@ jobs:
             sleep 3
           done
           timeout 10 adb shell getprop sys.boot_completed | grep 1
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
           adb shell wm size 1080x2340
           adb shell wm density 450
@@ -70,6 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           trap 'timeout 8 adb logcat -d -b crash >reports/crash.txt || true; timeout 5 adb emu kill || true' EXIT
+          sleep 14
+          adb shell wm dismiss-keyguard
           adb install -g old-test.apk
           python3 - <<'PY'
           import subprocess as sp, time, xml.etree.ElementTree as ET, re, pathlib
@@ -82,12 +87,24 @@ jobs:
           def screen(name):
               pathlib.Path('reports/'+name+'.png').write_bytes(run('exec-out','screencap','-p'))
           def locate(label, tap=True):
-              for _ in range(5):
+              for _ in range(7):
                   sh('uiautomator','dump','/sdcard/tree.xml')
                   xml=sh('cat','/sdcard/tree.xml')
                   if not xml.startswith('<'): time.sleep(1); continue
                   pathlib.Path('reports/last.xml').write_text(xml)
-                  for node in ET.fromstring(xml).iter('node'):
+                  nodes=list(ET.fromstring(xml).iter('node'))
+                  if any(node.get('text')=='Wait' for node in nodes) and 'responding' in xml:
+                      print('Waiting for',nodes[0].get('package'),flush=True)
+                      for node in nodes:
+                          if node.get('text')=='Wait':
+                              x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                              sh('input','tap',str((x+r)//2),str((y+b)//2))
+                      time.sleep(3)
+                      continue
+                  if 'com.google.android.apps.nexuslauncher' in xml and pkg not in xml:
+                      launch()
+                      continue
+                  for node in nodes:
                       if label in [node.get('text'),node.get('content-desc')]:
                           if tap:
                               x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
@@ -99,6 +116,7 @@ jobs:
               screen('failed')
               raise RuntimeError(label)
           launch()
+          screen("previous")
           locate('Settings')
           locate('Appearance')
           locate('Dark')
