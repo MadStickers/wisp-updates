@@ -1,5 +1,5 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..0e09992 100644
+index 91eae46..57f310e 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
 @@ -13,8 +13,8 @@ android {
@@ -8,13 +8,32 @@ index 91eae46..0e09992 100644
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 759
-+        versionName = "2.3.11-wisp.9"
++        versionCode = 760
++        versionName = "2.3.11-wisp.10"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
+index b0f98ed..b9fece1 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
+@@ -63,8 +63,12 @@ internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
+             }
+         }
+         item("policy") {
+-            GraphSwitch(stringResource(R.string.wisp_apps_mode_selected),
+-                stringResource(if (enabled) R.string.wisp_apps_intro else R.string.wisp_apps_mode_all),
++            val summary = when {
++                !enabled || selected.isEmpty() -> R.string.graph_all_vpn
++                bypass -> R.string.graph_except_vpn
++                else -> R.string.graph_only_vpn
++            }
++            GraphSwitch(stringResource(R.string.per_app_proxy_settings), stringResource(summary),
+                 enabled, true) { model.setRuleMode(false, it) }
+         }
+         if (enabled) item("bypass") {
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
-index 3990b39..4c07e75 100644
+index 3990b39..763df9f 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/Graphite.kt
 @@ -2,11 +2,19 @@ package com.v2ray.ang.ui.main
@@ -50,7 +69,7 @@ index 3990b39..4c07e75 100644
  }
  
  internal val LocalGraph = staticCompositionLocalOf<Graphite> { error("Missing Graphite palette") }
-@@ -70,18 +78,40 @@ internal fun GraphiteTheme(content: @Composable () -> Unit) {
+@@ -70,18 +78,43 @@ internal fun GraphiteTheme(content: @Composable () -> Unit) {
  
  internal fun Modifier.relief(g: Graphite, shape: Shape = RoundedCornerShape(20.dp),
      inset: Boolean = false, small: Boolean = false, hot: Boolean = false): Modifier {
@@ -87,6 +106,9 @@ index 3990b39..4c07e75 100644
 +    val surface = if (android.os.Build.VERSION.SDK_INT >= 28) drawWithCache {
 +        val outline = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
 +        fun paint(layer: Shadow) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
++            // The difference clip and the antialiased path share edge pixels.
++            // Match the surface there so the default black caster cannot bleed through.
++            color = g.mid.toArgb()
 +            setShadowLayer(layer.radius.toPx() * .72f, layer.offset.x.toPx(), layer.offset.y.toPx(),
 +                layer.color.toArgb())
 +        }
@@ -277,8 +299,128 @@ index ce4749e..333771f 100644
              key(origin, running) { SessionDisplay(running, origin, diameter) }
          }
      }
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
+index a09ad0c..26ff4a8 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-ar/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">عبر VPN</string>
+     <string name="graph_direct">مباشر</string>
+     <string name="graph_no_apps">لم يتم العثور على تطبيقات</string>
++    <string name="graph_all_vpn">كل التطبيقات تستخدم VPN</string>
++    <string name="graph_except_vpn">التطبيقات المحددة تتجاوز VPN والبقية تستخدمه</string>
++    <string name="graph_only_vpn">التطبيقات المحددة فقط تستخدم VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
+index fcfb753..8d25e81 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-az/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">VPN ilə</string>
+     <string name="graph_direct">Birbaşa</string>
+     <string name="graph_no_apps">Tətbiq tapılmadı</string>
++    <string name="graph_all_vpn">Bütün tətbiqlər VPN istifadə edir</string>
++    <string name="graph_except_vpn">Seçilənlər VPN-dən yan keçir, qalanları VPN istifadə edir</string>
++    <string name="graph_only_vpn">Yalnız seçilmiş tətbiqlər VPN istifadə edir</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
+index 7f8a925..8b7d72b 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-bn/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">VPN দিয়ে</string>
+     <string name="graph_direct">সরাসরি</string>
+     <string name="graph_no_apps">কোনো অ্যাপ পাওয়া যায়নি</string>
++    <string name="graph_all_vpn">সব অ্যাপ VPN ব্যবহার করে</string>
++    <string name="graph_except_vpn">নির্বাচিত অ্যাপগুলো VPN এড়িয়ে চলে, বাকিগুলো VPN ব্যবহার করে</string>
++    <string name="graph_only_vpn">শুধু নির্বাচিত অ্যাপগুলো VPN ব্যবহার করে</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
+index b598ba5..b16072b 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-bqi-rIR/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">وە VPN</string>
+     <string name="graph_direct">ڕاستەوخۆ</string>
+     <string name="graph_no_apps">برنامە پەیدا نَبی</string>
++    <string name="graph_all_vpn">همه برنامه‌ها با VPN</string>
++    <string name="graph_except_vpn">برنامه‌های انتخابی بدون VPN و باقی با VPN</string>
++    <string name="graph_only_vpn">فقط برنامه‌های انتخابی با VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
+index 3935beb..9e01082 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-fa/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">از طریق VPN</string>
+     <string name="graph_direct">مستقیم</string>
+     <string name="graph_no_apps">برنامه‌ای پیدا نشد</string>
++    <string name="graph_all_vpn">همهٔ برنامه‌ها از VPN استفاده می‌کنند</string>
++    <string name="graph_except_vpn">برنامه‌های انتخابی بدون VPN و بقیه با VPN متصل می‌شوند</string>
++    <string name="graph_only_vpn">فقط برنامه‌های انتخابی از VPN استفاده می‌کنند</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
+index f219fad..03d0a7d 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
+@@ -82,4 +82,7 @@
+     <string name="graph_via">Через VPN</string>
+     <string name="graph_direct">Напрямую</string>
+     <string name="graph_no_apps">Приложений не найдено</string>
++    <string name="graph_all_vpn">Все приложения через VPN</string>
++    <string name="graph_except_vpn">Выбранные — без VPN, остальные — через VPN</string>
++    <string name="graph_only_vpn">Только выбранные через VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
+index 1d4a498..7daad7c 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-vi/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">Qua VPN</string>
+     <string name="graph_direct">Trực tiếp</string>
+     <string name="graph_no_apps">Không tìm thấy ứng dụng</string>
++    <string name="graph_all_vpn">Tất cả ứng dụng dùng VPN</string>
++    <string name="graph_except_vpn">Ứng dụng đã chọn bỏ qua VPN, các ứng dụng khác dùng VPN</string>
++    <string name="graph_only_vpn">Chỉ ứng dụng đã chọn dùng VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
+index 627ac2b..223dd5e 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rCN/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">通过 VPN</string>
+     <string name="graph_direct">直连</string>
+     <string name="graph_no_apps">未找到应用</string>
++    <string name="graph_all_vpn">所有应用都使用 VPN</string>
++    <string name="graph_except_vpn">选中的应用绕过 VPN，其余应用使用 VPN</string>
++    <string name="graph_only_vpn">仅选中的应用使用 VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
+index 2d7f54d..e0f5c98 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-zh-rTW/wisp_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="graph_via">透過 VPN</string>
+     <string name="graph_direct">直連</string>
+     <string name="graph_no_apps">找不到應用程式</string>
++    <string name="graph_all_vpn">所有應用程式都使用 VPN</string>
++    <string name="graph_except_vpn">選取的應用程式略過 VPN，其餘使用 VPN</string>
++    <string name="graph_only_vpn">只有選取的應用程式使用 VPN</string>
+ </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
+index 73af792..6124bfd 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
+@@ -84,4 +84,7 @@
+     <string name="graph_via">Via VPN</string>
+     <string name="graph_direct">Direct</string>
+     <string name="graph_no_apps">No matching apps</string>
++    <string name="graph_all_vpn">All apps use VPN</string>
++    <string name="graph_except_vpn">Selected apps bypass VPN. All others use VPN.</string>
++    <string name="graph_only_vpn">Only selected apps use VPN</string>
+ </resources>
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..f8db877 100755
+index 743a959..1da218f 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
 @@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
@@ -295,7 +437,7 @@ index 743a959..f8db877 100755
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000759' versionName='2.3.11-wisp.9'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000760' versionName='2.3.11-wisp.10'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
    unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
  done
