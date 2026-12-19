@@ -129,8 +129,10 @@ jobs:
           screen('permission')
           xml=sh('uiautomator','dump','/sdcard/tree.xml')
           nodes=list(ET.fromstring(sh('cat','/sdcard/tree.xml')).iter('node'))
+          labels={n.get('text') for n in nodes}
+          assert {'Wisp VPN Preview','2.3.11-wisp.5','Allow from this source'} <= labels
           for node in nodes:
-              if node.get('package')=='com.android.settings' and node.get('class')=='android.widget.Switch' and node.get('checked')=='false':
+              if node.get('package')=='com.android.settings' and node.get('checkable')=='true' and node.get('checked')=='false':
                   x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
                   sh('input','tap',str((x+r)//2),str((y+b)//2))
                   time.sleep(2)
@@ -138,6 +140,10 @@ jobs:
                   break
           time.sleep(3)
           screen('confirmation')
+          sh('uiautomator','dump','/sdcard/current.xml')
+          if 'Install update' in sh('cat','/sdcard/current.xml'):
+              locate('Install update')
+              time.sleep(2)
           locate('Update')
           for _ in range(30):
               if 'versionCode=4000758' in sh('dumpsys','package',pkg): break
