@@ -1,0 +1,152 @@
+name: Check Wisp Preview in-place upgrade
+on:
+  push:
+    branches: ['build/preview-graphite-13']
+    paths: ['.github/workflows/preview-smoke.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50469548613
+          name: Wisp-13-unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50462490437
+          name: Wisp-12-unsigned
+          path: previous
+      - name: Prepare local emulator upgrade pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          (cd previous && sha256sum --check SHA256SUMS)
+          cp previous/Wisp-Preview-unsigned.apk old.apk
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          mkdir -p reports
+          timeout 210 sdkmanager 'platforms;android-34' 'build-tools;37.0.0' 'emulator' 'system-images;android-34;google_apis;x86_64' >/dev/null
+          SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          # Both emulator-only copies use the same disposable identity.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ui.jks" -storepass android -keypass android -alias ui -dname CN=Emulator -keyalg RSA -validity 2
+          for f in old Wisp-Preview-unsigned; do
+            "$SIGN" sign --ks "$RUNNER_TEMP/ui.jks" --ks-pass pass:android --out "$f-test.apk" "$f.apk"
+            "$SIGN" verify "$f-test.apk"
+          done
+      - name: Create Android 14 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n ui -p "$ANDROID_AVD_HOME/ui.avd" -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          test -s "$ANDROID_AVD_HOME/ui.avd/config.ini"
+          printf "avd.ini.encoding=UTF-8\npath=%s/ui.avd\ntarget=android-34\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/ui.ini"
+          emulator -list-avds | grep -x ui
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
+          emulator -accel-check
+          nohup emulator -avd ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 >reports/emulator.log 2>&1 </dev/null &
+          echo $! >reports/pid
+      - name: Check emulator boot and ARM support
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in {1..50}; do
+            if ! kill -0 "$(cat reports/pid)"; then tail -60 reports/emulator.log; exit 1; fi
+            if timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          timeout 10 adb shell getprop sys.boot_completed | grep 1
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+          adb shell wm size 720x1560
+          adb shell wm density 300
+          adb shell getprop ro.product.cpu.abilist
+      - name: Install previous Preview and test in-place update
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'timeout 8 adb logcat -d -b crash >reports/crash.txt || true; timeout 5 adb emu kill || true' EXIT
+          sleep 14
+          adb shell wm dismiss-keyguard
+          adb shell am start -W -a android.settings.SETTINGS >/dev/null
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb install -g old-test.apk
+          adb install -r -g Wisp-Preview-unsigned-test.apk
+          adb shell dumpsys package com.wispvpn.preview | grep 'versionCode=4000763'
+          adb shell am start -W -n com.wispvpn.preview/com.v2ray.ang.ui.main.MainActivity
+          sleep 5
+          adb exec-out screencap -p > reports/home.png
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          SDK="$ANDROID_HOME/platforms/android-34/android.jar"
+          mkdir probe dex
+          cat >AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.wisp.iconprobe">
+          <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="34"/>
+          <queries><package android:name="com.wispvpn.preview"/></queries>
+          <application android:debuggable="true"><activity android:name=".Probe" android:exported="true"/></application>
+          </manifest>
+          XML
+          cat >Probe.java <<'JAVA'
+          package com.wisp.iconprobe;
+          import android.app.Activity;
+          import android.graphics.*;
+          import android.graphics.drawable.*;
+          import java.io.*;
+          public class Probe extends Activity {
+              protected void onCreate(android.os.Bundle b) {
+                  super.onCreate(b);
+                  try {
+                      AdaptiveIconDrawable a=(AdaptiveIconDrawable)getPackageManager().getApplicationIcon("com.wispvpn.preview");
+                      if(a.getBackground()==null || a.getForeground()==null || a.getMonochrome()==null)throw new AssertionError("Missing layer");
+                      Bitmap sheet=Bitmap.createBitmap(960,352,Bitmap.Config.ARGB_8888);
+                      Canvas c=new Canvas(sheet);
+                      c.drawColor(0xff1a1d25);
+                      for(int i=0;i<3;i++){
+                          Drawable d=a;
+                          if(i>0){
+                              Drawable mono=a.getMonochrome().mutate();
+                              mono.setTint(i==1?0xff423275:0xff85f4db);
+                              d=new AdaptiveIconDrawable(new ColorDrawable(i==1?0xffe8ddff:0xff104c45),mono);
+                          }
+                          int left=40+320*i;
+                          d.setBounds(left,56,left+240,296);
+                          d.draw(c);
+                          if(sheet.getPixel(left+120,176)==sheet.getPixel(left+120,96)) throw new AssertionError("No icon contrast");
+                      }
+                      try(FileOutputStream out=openFileOutput("icons.png",MODE_PRIVATE)){
+                          sheet.compress(Bitmap.CompressFormat.PNG,100,out);
+                      }
+                      finish();
+                  } catch(Exception e){throw new RuntimeException(e);}
+              }
+          }
+          JAVA
+          "$BT/aapt2" link -o probe.apk --manifest AndroidManifest.xml -I "$SDK"
+          javac -source 8 -target 8 -classpath "$SDK" -d probe Probe.java
+          "$BT/d8" --lib "$SDK" --min-api 33 --output dex probe/com/wisp/iconprobe/Probe.class
+          zip -qj probe.apk dex/classes.dex
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/ui.jks" --ks-pass pass:android probe.apk
+          adb install probe.apk
+          adb shell am start -W -n com.wisp.iconprobe/.Probe
+          sleep 3
+          adb exec-out run-as com.wisp.iconprobe cat files/icons.png >reports/icons.png
+          file reports/icons.png | grep 'PNG image'
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-13-emulator
+          path: reports/
+          retention-days: 3
