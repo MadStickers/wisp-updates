@@ -1,5 +1,5 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..91b728a 100644
+index 91eae46..b856112 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
 @@ -13,8 +13,8 @@ android {
@@ -8,8 +8,8 @@ index 91eae46..91b728a 100644
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 764
-+        versionName = "2.3.11-wisp.14"
++        versionCode = 765
++        versionName = "2.3.11-wisp.15"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
@@ -41,6 +41,311 @@ index 7aba0c1..5d06c16 100644
              val result = ConnectionTestResult(
                  delayMillis = time,
                  errorMessage = errorStr,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/AngConfigManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/AngConfigManager.kt
+index ed56c32..77b077a 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/AngConfigManager.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/AngConfigManager.kt
+@@ -518,10 +518,10 @@ object AngConfigManager {
+                 return SubscriptionUpdateResult(failureCount = 1)
+             }
+ 
+-            val count = parseConfigViaSub(configText, it.guid, false)
++            val count = MmkvManager.commitRefresh(it) {
++                parseConfigViaSub(configText, it.guid, false)
++            } ?: return SubscriptionUpdateResult(skipCount = 1)
+             if (count > 0) {
+-                it.subscription.lastUpdated = System.currentTimeMillis()
+-                MmkvManager.encodeSubscription(it.guid, it.subscription)
+                 LogUtil.i(AppConfig.TAG, "Subscription updated: ${it.guid}, $count configs")
+                 return SubscriptionUpdateResult(
+                     configCount = count,
+@@ -598,15 +598,9 @@ object AngConfigManager {
+      * @return The number of subscriptions imported.
+      */
+     private fun importUrlAsSubscription(url: String): Int {
+-        val existing = MmkvManager.decodeSubscriptions().firstOrNull { it.subscription.url == url }
+-        val source = existing ?: run {
+-            val uri = URI(Utils.fixIllegalUrl(url))
+-            val name = uri.fragment?.takeIf { it.isNotBlank() } ?: uri.host ?: "import sub"
+-            val item = SubscriptionItem(remarks = name, url = url)
+-            val guid = Utils.getUuid()
+-            MmkvManager.encodeSubscription(guid, item)
+-            SubscriptionCache(guid, item)
+-        }
++        val uri = URI(Utils.fixIllegalUrl(url))
++        val name = uri.fragment?.takeIf { it.isNotBlank() && "://" !in it } ?: uri.host ?: "import sub"
++        val source = MmkvManager.importSource(SubscriptionItem(remarks = name, url = url))
+         // Re-pasting a saved URL retries just that source, including after a failed first fetch.
+         // Keep the record visible even if the network is offline.
+         updateConfigViaSub(source)
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
+index 3e6db75..ea94a54 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
+@@ -12,6 +12,7 @@ import com.tencent.mmkv.MMKV
+ import com.tencent.mmkv.MMKVHandler
+ import com.tencent.mmkv.MMKVLogLevel
+ import com.tencent.mmkv.MMKVRecoverStrategic
++import com.v2ray.ang.AppConfig
+ import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
+ import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
+ import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
+@@ -78,6 +79,8 @@ object MmkvManager {
+     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
+ 
+     private inline fun <T> withProfileIndexLock(block: () -> T): T {
++        // Nested profile commits must not release the outer cross-process MMKV lock.
++        if (Thread.holdsLock(mainStorage)) return block()
+         return synchronized(mainStorage) {
+             mainStorage.lock()
+             try {
+@@ -633,68 +636,105 @@ object MmkvManager {
+         return subscriptionId?.ifEmpty { DEFAULT_SUBSCRIPTION_ID } ?: DEFAULT_SUBSCRIPTION_ID
+     }
+ 
+-    /**
+-     * Initializes the subscription list.
+-     */
+-    private fun initSubsList() {
+-        val subsList = decodeSubsList()
+-        if (subsList.isNotEmpty()) {
+-            return
+-        }
+-        subStorage.allKeys()?.forEach { key ->
+-            subsList.add(key)
+-        }
+-        encodeSubsList(subsList)
++    private const val PENDING_DELETE = "WISP_PENDING_SUB_DELETE"
++
++    private fun writeOrder(ids: List<String>) {
++        requireStorageWrite(mainStorage.encode(KEY_SUB_IDS, JsonUtil.toJson(ids)), "Subscription index")
+     }
+ 
+-    /**
+-     * Decodes the subscriptions.
+-     *
+-     * @return The list of subscriptions.
+-     */
+-    fun decodeSubscriptions(): List<SubscriptionCache> {
+-        initSubsList()
++    private fun writeSource(id: String, item: SubscriptionItem) {
++        requireStorageWrite(subStorage.encode(id, JsonUtil.toJson(item)), "Subscription storage")
++    }
+ 
+-        val subscriptions = mutableListOf<SubscriptionCache>()
+-        decodeSubsList().forEach { key ->
+-            val json = subStorage.decodeString(key)
+-            if (!json.isNullOrBlank()) {
+-                val item = JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java) ?: SubscriptionItem()
+-                subscriptions.add(SubscriptionCache(key, item))
++    // Only a legacy store with no index can bootstrap from SUB. An empty index is intentional.
++    fun repairSubscriptions() = withProfileIndexLock {
++        mainStorage.decodeString(PENDING_DELETE)?.let { finishRemoval(it) }
++        val ids = if (mainStorage.containsKey(KEY_SUB_IDS)) decodeSubsList()
++            else subStorage.allKeys()?.toMutableList() ?: mutableListOf()
++        writeOrder(ids.filter { it.isNotBlank() && subStorage.containsKey(it) }.distinct())
++        val kept = mutableListOf<SubscriptionCache>()
++        val sources = decodeSubscriptions().filter { it.guid != DEFAULT_SUBSCRIPTION_ID }
++            .sortedByDescending { decodeServerList(it.guid).isNotEmpty() }
++        for (source in sources) {
++            val match = kept.firstOrNull { SubscriptionPolicy.sameSource(it.subscription, source.subscription) }
++            if (match == null) {
++                kept.add(source)
++                continue
++            }
++            // Publish each existing GUID under its surviving group before retiring the old index.
++            val profiles = decodeServerList(source.guid)
++            val items = profiles.map { decodeServerConfig(it) }
++            if (items.any { it == null || it.subscriptionId != source.guid && it.subscriptionId != match.guid }) continue
++            profiles.zip(items).forEach { (id, item) ->
++                encodeServerConfig(id, requireNotNull(item).apply { subscriptionId = match.guid })
+             }
++            removeSubscription(source.guid)
+         }
+-        return subscriptions
+     }
+ 
+-    /**
+-     * Removes the subscription.
+-     *
+-     * @param subid The subscription ID.
+-     */
+-    fun removeSubscription(subid: String) {
+-        subStorage.remove(subid)
+-        val subsList = decodeSubsList()
+-        subsList.remove(subid)
+-        encodeSubsList(subsList)
++    fun decodeSubscriptions(): List<SubscriptionCache> = withProfileIndexLock {
++        decodeSubsList().mapNotNull { id -> decodeSubscription(id)?.let { SubscriptionCache(id, it) } }
++    }
+ 
+-        removeServerViaSubid(subid)
++    fun removeSubscription(subid: String) = withProfileIndexLock {
++        if (subid.isBlank() || subid == DEFAULT_SUBSCRIPTION_ID) return@withProfileIndexLock
++        mainStorage.decodeString(PENDING_DELETE)?.let { finishRemoval(it) }
++        requireStorageWrite(mainStorage.encode(PENDING_DELETE, subid), "Subscription removal")
++        finishRemoval(subid)
+     }
+ 
+-    /**
+-     * Encodes the subscription.
+-     *
+-     * @param guid The subscription GUID.
+-     * @param subItem The subscription item.
+-     */
+-    fun encodeSubscription(guid: String, subItem: SubscriptionItem) {
++    private fun finishRemoval(id: String) {
++        if (id.isBlank() || id == DEFAULT_SUBSCRIPTION_ID) return
++        subStorage.remove(id)
++        writeOrder(decodeSubsList().filterNot { it == id })
++        val owned = SubscriptionPolicy.owned(decodeServerList(id), decodeServersReferencedByOtherGroups(id))
++            .filter { decodeServerConfig(it)?.subscriptionId == id }
++        if (getSelectServer()?.let { it in owned } == true) mainStorage.remove(KEY_SELECTED_SERVER)
++        if (decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, "") == id) {
++            encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, "")
++        }
++        removeProfilePayloads(owned)
++        mainStorage.remove(serverListKey(id))
++        mainStorage.remove(PENDING_DELETE)
++    }
++
++    fun encodeSubscription(guid: String, subItem: SubscriptionItem) = withProfileIndexLock {
+         val key = guid.ifBlank { Utils.getUuid() }
+-        subStorage.encode(key, JsonUtil.toJson(subItem))
++        val ids = decodeSubsList()
++        writeSource(key, subItem)
++        if (key !in ids) writeOrder(ids + key)
++    }
+ 
+-        val subsList = decodeSubsList()
+-        if (!subsList.contains(key)) {
+-            subsList.add(key)
+-            encodeSubsList(subsList)
++    fun importSource(item: SubscriptionItem): SubscriptionCache = withProfileIndexLock {
++        decodeSubscriptions().firstOrNull { SubscriptionPolicy.sameSource(it.subscription, item) }
++            ?: SubscriptionCache(Utils.getUuid(), item).also { encodeSubscription(it.guid, item) }
++    }
++
++    fun saveSource(id: String, item: SubscriptionItem): String? = withProfileIndexLock {
++        val live = decodeSubscriptions()
++        if (live.any { it.guid != id && SubscriptionPolicy.sameSource(it.subscription, item) }) return@withProfileIndexLock null
++        if (id.isBlank()) return@withProfileIndexLock importSource(item).guid
++        val old = live.firstOrNull { it.guid == id } ?: return@withProfileIndexLock null
++        if (id == DEFAULT_SUBSCRIPTION_ID || old.subscription.addedTime != item.addedTime) return@withProfileIndexLock null
++        writeSource(id, item.copy(lastUpdated = old.subscription.lastUpdated))
++        id
++    }
++
++    fun touchAutomatic(id: String): Boolean = withProfileIndexLock {
++        val item = decodeSubscription(id) ?: return@withProfileIndexLock false
++        if (id !in decodeSubsList() || !item.autoUpdate || !item.enabled || item.url.isBlank()) return@withProfileIndexLock false
++        writeSource(id, item.copy(lastUpdated = System.currentTimeMillis()))
++        true
++    }
++
++    fun commitRefresh(source: SubscriptionCache, publish: () -> Int): Int? = withProfileIndexLock {
++        val id = source.guid
++        if (id !in decodeSubsList() || !SubscriptionPolicy.accepts(decodeSubscription(id), source.subscription)) {
++            return@withProfileIndexLock null
+         }
++        val count = publish()
++        if (count > 0) writeSource(id, source.subscription.copy(lastUpdated = System.currentTimeMillis()))
++        count
+     }
+ 
+     /**
+@@ -714,7 +754,11 @@ object MmkvManager {
+      * @param subsList The list of subscription IDs.
+      */
+     fun encodeSubsList(subsList: MutableList<String>) {
+-        mainStorage.encode(KEY_SUB_IDS, JsonUtil.toJson(subsList))
++        withProfileIndexLock { writeOrder(subsList.distinct()) }
++    }
++
++    fun reorderSources(subsList: List<String>) {
++        withProfileIndexLock { writeOrder(SubscriptionPolicy.order(subsList, decodeSubsList())) }
+     }
+ 
+     /**
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt
+index af12514..7cafcfc 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt
+@@ -41,6 +41,7 @@ object SettingsManager {
+         ensureDefaultSettings()
+         //ensureDefaultSubscription()
+         initRoutingRulesets(context)
++        MmkvManager.repairSubscriptions()
+         migrateServerListToSubscriptions()
+         migrateHysteria2PinSHA256()
+     }
+@@ -236,9 +237,8 @@ object SettingsManager {
+      * it creates a new default subscription to ensure that ungroup
+      **/
+     fun removeSubscriptionWithDefault(subid: String) {
+-        SubscriptionUpdater.cancelOne(subId = subid)
+-        // Remove the subscription
+         removeSubscription(subid)
++        SubscriptionUpdater.cancelOne(subId = subid)
+ 
+         // After removal, check if there are any subscriptions left. If not, create a default subscription.
+         val subsList2 = decodeSubsList()
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionPolicy.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionPolicy.kt
+new file mode 100644
+index 0000000..06421f2
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionPolicy.kt
+@@ -0,0 +1,22 @@
++package com.v2ray.ang.handler
++
++import com.v2ray.ang.dto.entities.SubscriptionItem
++
++internal object SubscriptionPolicy {
++    // Fragments label imports. Paths, query parameters and request credentials distinguish feeds.
++    fun sameSource(a: SubscriptionItem, b: SubscriptionItem): Boolean =
++        a.url.isNotBlank() && a.url.trim().substringBefore('#') == b.url.trim().substringBefore('#') &&
++            a.requestHeaders.orEmpty().trim() == b.requestHeaders.orEmpty().trim()
++
++    fun accepts(current: SubscriptionItem?, requested: SubscriptionItem): Boolean =
++        current != null && current.enabled && current.url.isNotBlank() &&
++            current.copy(lastUpdated = requested.lastUpdated) == requested
++
++    fun order(preferred: List<String>, live: List<String>): List<String> {
++        val ids = live.toSet()
++        return (preferred.filter { it in ids } + live).distinct()
++    }
++
++    fun owned(index: List<String>, other: Set<String>?): Set<String> =
++        if (other == null) emptySet() else index.toSet() - other
++}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
+index 89dbfcd..290a68d 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
+@@ -82,11 +82,10 @@ object SubscriptionUpdater {
+      * Update the last updated timestamp and reschedule the task.
+      * This is used to reset the periodic timer and prevent rapid rescheduling loops.
+      */
+-    fun updateLastUpdatedAndReschedule(context: Context = AngApplication.application, subId: String) {
+-        val subItem = MmkvManager.decodeSubscription(subId) ?: return
+-        subItem.lastUpdated = System.currentTimeMillis()
+-        MmkvManager.encodeSubscription(subId, subItem)
++    fun updateLastUpdatedAndReschedule(context: Context = AngApplication.application, subId: String): Boolean {
++        if (!MmkvManager.touchAutomatic(subId)) return false
+         syncOne(context, subId)
++        return true
+     }
+ 
+     // -------------------------------------------------------------------------
+@@ -176,7 +175,7 @@ object SubscriptionUpdater {
+                 return Result.success()
+             }
+ 
+-            updateLastUpdatedAndReschedule(applicationContext, subId)
++            if (!updateLastUpdatedAndReschedule(applicationContext, subId)) return Result.success()
+ 
+             MessageHelper.sendMsg2SubscriptionService(
+                 applicationContext,
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt
 index b752328..18670e0 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/checkupdate/WispUpdateActivity.kt
@@ -1088,7 +1393,7 @@ index 0ed942b..e9876f2 100644
      fun completeCurrent(id: String): Boolean {
          if (id != current) return false
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
-index 31fc3e4..d684ce0 100644
+index 31fc3e4..9fe65f9 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainViewModel.kt
 @@ -1,5 +1,6 @@
@@ -1176,6 +1481,15 @@ index 31fc3e4..d684ce0 100644
                  _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
              }
  
+@@ -555,7 +596,7 @@ class MainViewModel(
+                 try {
+                     val group = uiState.value.selectedGroupId
+                     // A subscription replacement must never erase individually pasted keys.
+-                    val destination = if (group.isBlank() || !dataSource.getSubscriptionItem(group)?.url.isNullOrBlank()) {
++                    val destination = if (group.isBlank() || dataSource.getSubscriptionItem(group)?.url?.isBlank() != true) {
+                         AppConfig.DEFAULT_SUBSCRIPTION_ID
+                     } else group
+                     val (count, countSub) = dataSource.importBatchConfig(configText, destination, true)
 @@ -945,8 +986,21 @@ class MainViewModel(
      }
  
@@ -1979,6 +2293,316 @@ index 93a4818..92fd1eb 100644
              }
  
              CollapsiblePreferenceGroupHeader(
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubEditActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubEditActivity.kt
+index 7a348c6..b517282 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubEditActivity.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubEditActivity.kt
+@@ -8,7 +8,6 @@ import androidx.compose.material3.TextButton
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Surface
+-import androidx.compose.material3.MaterialTheme
+ import com.v2ray.ang.ui.compose.WispScaffold
+ import com.v2ray.ang.ui.main.LocalGraph
+ import com.v2ray.ang.ui.main.relief
+@@ -37,6 +36,7 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
+ import com.v2ray.ang.enums.EConfigType
+ import com.v2ray.ang.extension.toLongEx
+ import com.v2ray.ang.extension.toastSuccess
++import com.v2ray.ang.extension.toastError
+ import com.v2ray.ang.handler.MmkvManager
+ import com.v2ray.ang.handler.SettingsChangeManager
+ import com.v2ray.ang.handler.SettingsManager
+@@ -76,7 +76,6 @@ class SubEditActivity : BaseComponentActivity() {
+             editSubId = editSubId,
+             initial = subItem,
+             profileSuggestions = suggestions,
+-            confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false),
+             onBackClick = { finish() },
+             onSave = { saveServer(it) },
+             onDelete = { deleteServer() }
+@@ -100,10 +99,12 @@ class SubEditActivity : BaseComponentActivity() {
+             return false
+         }
+ 
+-        val latest = MmkvManager.decodeSubscription(editSubId)
+-        val saved = subItem.copy(lastUpdated = latest?.lastUpdated ?: subItem.lastUpdated)
+-        MmkvManager.encodeSubscription(editSubId, saved)
+-        SubscriptionUpdater.syncOne(subId = editSubId)
++        val id = MmkvManager.saveSource(editSubId, subItem)
++        if (id == null) {
++            toastError(R.string.wisp_source_conflict)
++            return false
++        }
++        SubscriptionUpdater.syncOne(subId = id)
+         SettingsChangeManager.makeSetupGroupTab()
+         toastSuccess(R.string.toast_success)
+         finish()
+@@ -127,14 +128,14 @@ fun SubEditScreen(
+     editSubId: String,
+     initial: SubscriptionItem,
+     profileSuggestions: List<String>,
+-    confirmRemove: Boolean,
+     onBackClick: () -> Unit,
+     onSave: (SubscriptionItem) -> Boolean,
+     onDelete: () -> Unit
+ ) {
+-    var remarks by rememberSaveable { mutableStateOf(initial.remarks.orEmpty()) }
++    var remarks by rememberSaveable { mutableStateOf(initial.remarks.takeUnless { "://" in it }.orEmpty()) }
+     var isRemarksError by rememberSaveable { mutableStateOf(false) }
+-    var url by rememberSaveable { mutableStateOf(initial.url.orEmpty()) }
++    var replacement by androidx.compose.runtime.remember { mutableStateOf("") }
++    val url = replacement.ifBlank { initial.url }
+     var isUrlError by rememberSaveable { mutableStateOf(false) }
+     var userAgent by rememberSaveable { mutableStateOf(initial.userAgent.orEmpty()) }
+     var requestHeaders by rememberSaveable { mutableStateOf(initial.requestHeaders.orEmpty()) }
+@@ -173,7 +174,7 @@ fun SubEditScreen(
+         actions = {
+             if (editSubId.isNotEmpty()) {
+                 IconButton(onClick = {
+-                    if (confirmRemove) showDeleteConfirm = true else onDelete()
++                    showDeleteConfirm = true
+                 }) {
+                     Icon(painterResource(R.drawable.ic_delete_24dp), contentDescription = stringResource(R.string.acc_delete))
+                 }
+@@ -221,8 +222,9 @@ fun SubEditScreen(
+             )
+             FormTextField(
+                 label = stringResource(R.string.sub_setting_url),
+-                value = url,
+-                onValueChange = { url = it },
++                value = replacement,
++                placeholder = if (initial.url.isNotBlank()) stringResource(R.string.wisp_replace_source) else null,
++                onValueChange = { replacement = it.trim() },
+                 isError = isUrlError,
+                 supportingText = if (isUrlError) stringResource(R.string.toast_invalid_url) else null
+             )
+@@ -287,7 +289,7 @@ fun SubEditScreen(
+     if (showDeleteConfirm) {
+         WispDeleteDialog(
+             message = stringResource(R.string.confirm_delete_subscription_group),
+-            itemName = initial.remarks,
++            itemName = remarks,
+             onConfirm = onDelete,
+             onDismiss = { showDeleteConfirm = false }
+         )
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubSettingActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubSettingActivity.kt
+index 6be1737..970a718 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubSettingActivity.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubSettingActivity.kt
+@@ -3,7 +3,6 @@ package com.v2ray.ang.ui.subscription
+ import android.content.Intent
+ import android.os.Bundle
+ import androidx.activity.viewModels
+-import androidx.annotation.StringRes
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.PaddingValues
+@@ -17,10 +16,8 @@ import com.v2ray.ang.ui.main.LocalGraph
+ import com.v2ray.ang.ui.main.relief
+ import com.v2ray.ang.ui.main.wispSourceName
+ import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.itemsIndexed
+@@ -30,7 +27,6 @@ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+-import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -45,27 +41,14 @@ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.v2ray.ang.AppConfig
+ import com.v2ray.ang.R
+-import com.v2ray.ang.extension.toast
+-import com.v2ray.ang.handler.MmkvManager
++import com.v2ray.ang.util.Utils
+ import com.v2ray.ang.ui.base.BaseComponentActivity
+ import com.v2ray.ang.ui.compose.WispDeleteDialog
+-import com.v2ray.ang.ui.main.GraphDialog
+-import com.v2ray.ang.ui.main.GraphButton
+-import com.v2ray.ang.ui.main.GraphiteTheme
+-import androidx.compose.foundation.Image
+-import androidx.compose.foundation.layout.aspectRatio
+-import androidx.compose.ui.graphics.asImageBitmap
+ import com.v2ray.ang.ui.compose.reorderableDragHandle
+ import com.v2ray.ang.ui.compose.verticalScrollbar
+-import com.v2ray.ang.util.Utils
+ import sh.calvin.reorderable.ReorderableItem
+ import sh.calvin.reorderable.rememberReorderableLazyListState
+ 
+-private enum class SubscriptionShareAction(@StringRes val labelRes: Int) {
+-    QRCode(R.string.share_subscription_qrcode),
+-    Clipboard(R.string.share_subscription_clipboard)
+-}
+-
+ private data class SubscriptionDeleteTarget(val guid: String, val name: String)
+ 
+ class SubSettingActivity : BaseComponentActivity() {
+@@ -88,11 +71,6 @@ class SubSettingActivity : BaseComponentActivity() {
+                 startActivity(Intent(this, SubEditActivity::class.java).putExtra("subId", subId))
+             },
+             onRemoveSub = { subId -> removeSub(subId) },
+-            onShareQRCode = viewModel::shareQRCode,
+-            onShareClipboard = { url ->
+-                Utils.setClipboard(this, url)
+-                toast(getString(R.string.toast_success))
+-            }
+         )
+     }
+ 
+@@ -115,19 +93,12 @@ fun SubSettingScreen(
+     onSubUpdate: () -> Unit,
+     onEditSub: (String) -> Unit,
+     onRemoveSub: (String) -> Unit,
+-    onShareQRCode: (String) -> Unit,
+-    onShareClipboard: (String) -> Unit
+ ) {
+     val subscriptions by viewModel.subsFlow.collectAsStateWithLifecycle()
+     val visible = subscriptions.filterNot {
+         it.guid == AppConfig.DEFAULT_SUBSCRIPTION_ID && it.subscription.url.isBlank()
+     }
+     var removeTarget by remember { mutableStateOf<SubscriptionDeleteTarget?>(null) }
+-    val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
+-
+-    var shareTarget by remember { mutableStateOf<String?>(null) }
+-    val qrCodeBitmap by viewModel.qrCode.collectAsStateWithLifecycle()
+-
+     val lazyListState = rememberLazyListState()
+     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+         val first = subscriptions.indexOfFirst { it.guid == from.key }
+@@ -198,21 +169,12 @@ fun SubSettingScreen(
+                                 style = MaterialTheme.typography.bodySmall,
+                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+-                                if (subCache.subscription.url.isNotEmpty()) {
+-                                    IconButton(onClick = {
+-                                        shareTarget = subCache.guid
+-                                    }) {
+-                                        Icon(painterResource(R.drawable.ic_share_24dp),
+-                                            stringResource(R.string.acc_share_subscription))
+-                                    }
+-                                }
+                                 IconButton(onClick = { onEditSub(subCache.guid) }) {
+                                     Icon(painterResource(R.drawable.ic_edit_24dp), stringResource(R.string.acc_edit))
+                                 }
+                                 IconButton(onClick = {
+-                                    if (confirmRemove) removeTarget = SubscriptionDeleteTarget(
++                                    removeTarget = SubscriptionDeleteTarget(
+                                         subCache.guid, label)
+-                                    else onRemoveSub(subCache.guid)
+                                 }) {
+                                     Icon(painterResource(R.drawable.ic_delete_24dp), stringResource(R.string.acc_delete))
+                                 }
+@@ -224,32 +186,6 @@ fun SubSettingScreen(
+         }
+     }
+ 
+-    shareTarget?.let { id ->
+-        GraphiteTheme {
+-            GraphDialog(stringResource(R.string.acc_share_subscription), { shareTarget = null }) {
+-                SubscriptionShareAction.entries.forEach { action ->
+-                    GraphButton(stringResource(action.labelRes), Modifier.fillMaxWidth()) {
+-                        shareTarget = null
+-                        val link = visible.firstOrNull { it.guid == id }?.subscription?.url
+-                        if (!link.isNullOrBlank()) when (action) {
+-                            SubscriptionShareAction.QRCode -> onShareQRCode(link)
+-                            SubscriptionShareAction.Clipboard -> onShareClipboard(link)
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-    }
+-
+-    qrCodeBitmap?.let { bitmap ->
+-        GraphiteTheme {
+-            GraphDialog(stringResource(R.string.title_qr_code), viewModel::dismissQRCode) {
+-                Image(bitmap.asImageBitmap(), stringResource(R.string.acc_qr_code),
+-                    Modifier.fillMaxWidth().aspectRatio(1f))
+-            }
+-        }
+-    }
+-
+     removeTarget?.let { target ->
+         WispDeleteDialog(
+             message = stringResource(R.string.confirm_delete_subscription_group),
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubscriptionsViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubscriptionsViewModel.kt
+index 18e05bd..dd8e2ee 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubscriptionsViewModel.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/subscription/SubscriptionsViewModel.kt
+@@ -1,8 +1,6 @@
+ package com.v2ray.ang.ui.subscription
+ 
+ import android.app.Application
+-import android.graphics.Bitmap
+-import androidx.lifecycle.viewModelScope
+ import com.v2ray.ang.AppConfig
+ import com.v2ray.ang.R
+ import com.v2ray.ang.dto.SubscriptionUpdateMessage
+@@ -16,10 +14,8 @@ import com.v2ray.ang.handler.SettingsManager
+ import com.v2ray.ang.helper.MessageHelper
+ import com.v2ray.ang.ui.base.BaseViewModel
+ import com.v2ray.ang.util.LogUtil
+-import com.v2ray.ang.util.QRCodeDecoder
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.Job
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+@@ -27,9 +23,6 @@ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+ class SubscriptionsViewModel(application: Application) : BaseViewModel(application) {
+-    private var qrCodeJob: Job? = null
+-    private val _qrCode = MutableStateFlow<Bitmap?>(null)
+-    internal val qrCode = _qrCode.asStateFlow()
+     private val subscriptions: MutableList<SubscriptionCache> =
+         MmkvManager.decodeSubscriptions().toMutableList()
+ 
+@@ -57,31 +50,16 @@ class SubscriptionsViewModel(application: Application) : BaseViewModel(applicati
+     fun update(subId: String, item: SubscriptionItem) {
+         val idx = subscriptions.indexOfFirst { it.guid == subId }
+         if (idx >= 0) {
+-            subscriptions[idx] = SubscriptionCache(subId, item)
+-            MmkvManager.encodeSubscription(subId, item)
++            MmkvManager.saveSource(subId, item)
++            reload()
+             SettingsChangeManager.makeSetupGroupTab()
+         }
+         _subsFlow.value = subscriptions.toList()
+     }
+ 
+-    internal fun shareQRCode(url: String) {
+-        dismissQRCode()
+-        qrCodeJob = viewModelScope.launch {
+-            val bitmap = withContext(Dispatchers.Default) { QRCodeDecoder.createQRCode(url) }
+-            if (bitmap == null) toastError(R.string.toast_failure)
+-            _qrCode.value = bitmap
+-        }
+-    }
+-
+-    internal fun dismissQRCode() {
+-        qrCodeJob?.cancel()
+-        qrCodeJob = null
+-        _qrCode.value = null
+-    }
+-
+     fun move(fromPosition: Int, toPosition: Int) {
+         if (subscriptions.moveItem(fromPosition, toPosition)) {
+-            MmkvManager.encodeSubsList(subscriptions.mapTo(mutableListOf()) { it.guid })
++            MmkvManager.reorderSources(subscriptions.mapTo(mutableListOf()) { it.guid })
+             SettingsChangeManager.makeSetupGroupTab()
+             _subsFlow.value = subscriptions.toList()
+         }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdateAlerts.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdateAlerts.kt
 new file mode 100644
 index 0000000..6c05ac2
@@ -2469,11 +3093,24 @@ index 3935beb..56db4c8 100644
 +    <string name="wisp_later">بعداً</string>
 +    <string name="wisp_skip">رد کردن این نسخه</string>
  </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/strings.xml
+index 92ffdcd..26c60e5 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values-ru/strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/strings.xml
+@@ -52,7 +52,7 @@
+     <string name="confirm_delete_policy_group">Удалить эту группу политик?</string>
+     <string name="confirm_delete_proxy_chain_member">Удалить этого участника цепочки прокси?</string>
+     <string name="confirm_delete_routing_rule">Удалить это правило маршрутизации?</string>
+-    <string name="confirm_delete_subscription_group">Удалить эту подписку?</string>
++    <string name="confirm_delete_subscription_group">Удалить подписку и все её серверы?</string>
+     <string name="confirm_delete_asset_file">Удалить этот файл ресурсов?</string>
+     <string name="confirm_delete_asset_source">Удалить этот источник ресурсов?</string>
+     <string name="server_lab_remarks">Название</string>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-index f219fad..8d9e0e4 100644
+index f219fad..2498b6c 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
-@@ -82,4 +82,42 @@
+@@ -82,4 +82,44 @@
      <string name="graph_via">Через VPN</string>
      <string name="graph_direct">Напрямую</string>
      <string name="graph_no_apps">Приложений не найдено</string>
@@ -2512,7 +3149,9 @@ index f219fad..8d9e0e4 100644
 +    <string name="wisp_retry_test">Проверить ещё раз</string>
 +    <string name="wisp_unconfirmed">VPN включён. Доступ в интернет не подтверждён.</string>
 +    <string name="wisp_news">Что нового</string>
-+    <string name="wisp_changes">Поиск теперь над клавиатурой. После подключения Wisp проверяет доступ в интернет и сообщает о новых версиях.</string>
++    <string name="wisp_changes">Удаление подписки убирает её серверы. Запоздавшее обновление больше не вернёт их. Сохранённые ссылки скрыты.</string>
++    <string name="wisp_replace_source">Пустое поле сохранит текущую ссылку</string>
++    <string name="wisp_source_conflict">Такая подписка уже есть или запись удалена.</string>
 +    <string name="wisp_later">Позже</string>
 +    <string name="wisp_skip">Пропустить эту версию</string>
  </resources>
@@ -2657,11 +3296,24 @@ index 2d7f54d..1cd2201 100644
 +    <string name="wisp_later">稍後</string>
 +    <string name="wisp_skip">略過此版本</string>
  </resources>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values/strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
+index 3c9c3d5..4c08247 100644
+--- a/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
++++ b/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
+@@ -52,7 +52,7 @@
+     <string name="confirm_delete_policy_group">Are you sure you want to delete this policy group?</string>
+     <string name="confirm_delete_proxy_chain_member">Are you sure you want to delete this chain member?</string>
+     <string name="confirm_delete_routing_rule">Are you sure you want to delete this routing rule?</string>
+-    <string name="confirm_delete_subscription_group">Are you sure you want to delete this subscription group?</string>
++    <string name="confirm_delete_subscription_group">Delete this subscription and all its servers?</string>
+     <string name="confirm_delete_asset_file">Are you sure you want to delete this asset file?</string>
+     <string name="confirm_delete_asset_source">Are you sure you want to delete this asset source?</string>
+     <string name="server_lab_remarks">remarks</string>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-index 73af792..c3c5745 100644
+index 73af792..65b2ad0 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
-@@ -84,4 +84,42 @@
+@@ -84,4 +84,44 @@
      <string name="graph_via">Via VPN</string>
      <string name="graph_direct">Direct</string>
      <string name="graph_no_apps">No matching apps</string>
@@ -2700,10 +3352,143 @@ index 73af792..c3c5745 100644
 +    <string name="wisp_retry_test">Try again</string>
 +    <string name="wisp_unconfirmed">VPN is on. Internet access could not be confirmed.</string>
 +    <string name="wisp_news">What’s new</string>
-+    <string name="wisp_changes">Search stays visible above the keyboard. Wisp checks connectivity after connecting and can notify you about new versions.</string>
++    <string name="wisp_changes">Subscription removal now clears its servers and prevents delayed updates from bringing them back. Saved links stay hidden.</string>
++    <string name="wisp_replace_source">Leave blank to keep the saved link</string>
++    <string name="wisp_source_conflict">This source already exists or has been removed.</string>
 +    <string name="wisp_later">Later</string>
 +    <string name="wisp_skip">Skip this version</string>
  </resources>
+diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
+index 10f3030..41e10ff 100644
+--- a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
++++ b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
+@@ -1,6 +1,8 @@
+ package com.v2ray.ang.handler
+ 
+ import android.util.Log
++import com.v2ray.ang.dto.entities.ProfileItem
++import com.v2ray.ang.enums.EConfigType
+ import com.tencent.mmkv.MMKV
+ import com.v2ray.ang.dto.entities.SubscriptionItem
+ import com.v2ray.ang.util.JsonUtil
+@@ -17,18 +19,25 @@ import org.mockito.kotlin.verify
+ import org.mockito.kotlin.whenever
+ 
+ class SubscriptionIndexTest {
++    private val profiles = mutableMapOf<String, String>()
+     private val mainValues = mutableMapOf<String, String>()
+     private val subValues = mutableMapOf<String, String>()
+ 
+     @BeforeEach
+     fun prepareStorage() {
+-        for ((storage, values) in listOf(main to mainValues, subs to subValues)) {
++        for ((storage, values) in listOf(main to mainValues, subs to subValues, full to profiles)) {
+             reset(storage)
+             whenever(storage.decodeString(any())).thenAnswer { values[it.getArgument<String>(0)] }
+             whenever(storage.encode(any<String>(), any<String>())).thenAnswer {
+                 values[it.getArgument(0)] = it.getArgument(1)
+                 true
+             }
++            whenever(storage.containsKey(any())).thenAnswer { values.containsKey(it.getArgument<String>(0)) }
++            whenever(storage.remove(any())).thenAnswer { values.remove(it.getArgument<String>(0)); storage }
++            org.mockito.Mockito.doAnswer { invocation ->
++                invocation.getArgument<Array<String>>(0).forEach { values.remove(it) }
++                null
++            }.`when`(storage).removeValuesForKeys(any<Array<String>>())
+             whenever(storage.allKeys()).thenAnswer { values.keys.toTypedArray() }
+         }
+     }
+@@ -94,7 +103,76 @@ class SubscriptionIndexTest {
+         }
+     }
+ 
++    private fun feed(token: String) = SubscriptionItem(remarks = "same", url = "https://example.org/$token", autoUpdate = true)
++
++    @Test
++    fun removalRejectsLateRefreshWorkerAndEditorAfterRestart() {
++        MmkvManager.encodeSubscription("a", feed("one"))
++        val request = MmkvManager.decodeSubscriptions().single()
++        MmkvManager.removeSubscription("a")
++        repeat(2) {
++            MmkvManager.repairSubscriptions()
++            assertEquals(null, MmkvManager.commitRefresh(request) { error("stale publish") })
++            assertEquals(false, MmkvManager.touchAutomatic("a"))
++            assertEquals(null, MmkvManager.saveSource("a", request.subscription))
++            assertEquals(emptyList<String>(), MmkvManager.decodeSubsList())
++            assertEquals(null, MmkvManager.decodeSubscription("a"))
++        }
++    }
++
++    @Test
++    fun removesOnlyOwnedProfilesAndKeepsSelectedManualProfile() {
++        MmkvManager.encodeSubscription("a", feed("one"))
++        MmkvManager.encodeSubscription("b", feed("two"))
++        val manual = "__default_subscription__"
++        for (id in listOf("a", "b", manual)) {
++            profiles[id] = JsonUtil.toJson(ProfileItem(configType = EConfigType.VLESS, subscriptionId = id))
++            mainValues["SUB_SERVERS_$id"] = JsonUtil.toJson(listOf(id))
++        }
++        mainValues["SELECTED_SERVER"] = manual
++        mainValues["SUB_SERVERS_a"] = JsonUtil.toJson(listOf("a", manual, "b"))
++        MmkvManager.removeSubscription("a")
++        MmkvManager.repairSubscriptions()
++        assertEquals(setOf("b", manual), profiles.keys)
++        assertEquals(manual, MmkvManager.getSelectServer())
++        assertEquals(listOf("b"), MmkvManager.decodeSubsList())
++        assertEquals(null, mainValues["SUB_SERVERS_a"])
++    }
++
++    @Test
++    fun mergesEmptyAliasButKeepsDifferentTokenOnSameHost() {
++        MmkvManager.encodeSubscription("a", feed("one#alias"))
++        MmkvManager.encodeSubscription("b", feed("one"))
++        MmkvManager.encodeSubscription("c", feed("two"))
++        mainValues["SUB_SERVERS_b"] = """["profile"]"""
++        repeat(2) { MmkvManager.repairSubscriptions() }
++        assertEquals(listOf("b", "c"), MmkvManager.decodeSubsList())
++        assertEquals("b", MmkvManager.importSource(feed("one#new")).guid)
++        MmkvManager.reorderSources(listOf("a", "b"))
++        assertEquals(listOf("b", "c"), MmkvManager.decodeSubsList())
++    }
++
++    @Test
++    fun changedSourceCannotReceiveOldPayload() {
++        MmkvManager.encodeSubscription("a", feed("one"))
++        val old = MmkvManager.decodeSubscriptions().single()
++        MmkvManager.saveSource("a", old.subscription.copy(url = "https://example.org/two"))
++        assertEquals(null, MmkvManager.commitRefresh(old) { error("wrong feed") })
++        assertEquals(2, MmkvManager.commitRefresh(MmkvManager.decodeSubscriptions().single()) { 2 })
++    }
++
++    @Test
++    fun interruptedDeleteResumesBeforeRestoringIndex() {
++        MmkvManager.encodeSubscription("a", feed("one"))
++        mainValues["WISP_PENDING_SUB_DELETE"] = "a"
++        MmkvManager.repairSubscriptions()
++        assertEquals(null, subValues["a"])
++        assertEquals(null, mainValues["WISP_PENDING_SUB_DELETE"])
++        assertEquals(emptyList<String>(), MmkvManager.decodeSubsList())
++    }
++
+     companion object {
++        private val full: MMKV = mock()
+         private val main: MMKV = mock()
+         private val subs: MMKV = mock()
+         private val settings: MMKV = mock()
+@@ -106,6 +184,13 @@ class SubscriptionIndexTest {
+                 it.`when`<MMKV> { MMKV.mmkvWithID("MAIN", MMKV.MULTI_PROCESS_MODE) }.thenReturn(main)
+                 it.`when`<MMKV> { MMKV.mmkvWithID("SUB", MMKV.MULTI_PROCESS_MODE) }.thenReturn(subs)
+                 it.`when`<MMKV> { MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE) }.thenReturn(settings)
++                it.`when`<MMKV> { MMKV.mmkvWithID("PROFILE_FULL_CONFIG", MMKV.MULTI_PROCESS_MODE) }.thenReturn(full)
++                it.`when`<MMKV> { MMKV.mmkvWithID("SERVER_RAW", MMKV.MULTI_PROCESS_MODE) }.thenReturn(full)
++                it.`when`<MMKV> { MMKV.mmkvWithID("SERVER_AFF", MMKV.MULTI_PROCESS_MODE) }.thenReturn(full)
++                MmkvManager.decodeSubscription("init")
++                MmkvManager.decodeServerConfig("init")
++                MmkvManager.decodeServerRaw("init")
++                MmkvManager.decodeServerAffiliationInfo("init")
+                 MmkvManager.decodeSubscriptions()
+                 MmkvManager.decodeSettingsString("test-initialize")
+             }
 diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt
 new file mode 100644
 index 0000000..d30dfa9
@@ -2818,7 +3603,7 @@ index 0000000..be0e314
 +    }
 +}
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..a7044f6 100755
+index 743a959..e588fe5 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
 @@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
@@ -2835,7 +3620,7 @@ index 743a959..a7044f6 100755
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000764' versionName='2.3.11-wisp.14'" "$work/badging"
++grep -F "package: name='com.wispvpn.preview' versionCode='4000765' versionName='2.3.11-wisp.15'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
    unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
  done
