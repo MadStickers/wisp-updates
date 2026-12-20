@@ -79,7 +79,7 @@ index ed56c32..77b077a 100644
          // Keep the record visible even if the network is offline.
          updateConfigViaSub(source)
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
-index 3e6db75..ea94a54 100644
+index 3e6db75..8db43ce 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/MmkvManager.kt
 @@ -12,6 +12,7 @@ import com.tencent.mmkv.MMKV
@@ -90,16 +90,55 @@ index 3e6db75..ea94a54 100644
  import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
  import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
  import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
-@@ -78,6 +79,8 @@ object MmkvManager {
+@@ -34,6 +35,12 @@ import kotlinx.coroutines.flow.drop
+ 
+ internal class ProfileStorageException(message: String) : IllegalStateException(message)
+ 
++// MMKV exposes lock/unlock as JNI methods. Keep the native boundary separate from index logic.
++internal object NativeIndexLock {
++    @JvmStatic fun acquire(store: MMKV) { store.lock() }
++    @JvmStatic fun release(store: MMKV) { store.unlock() }
++}
++
+ object MmkvManager {
+ 
+     //region private
+@@ -78,12 +85,14 @@ object MmkvManager {
      private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
  
      private inline fun <T> withProfileIndexLock(block: () -> T): T {
 +        // Nested profile commits must not release the outer cross-process MMKV lock.
 +        if (Thread.holdsLock(mainStorage)) return block()
          return synchronized(mainStorage) {
-             mainStorage.lock()
+-            mainStorage.lock()
++            NativeIndexLock.acquire(mainStorage)
              try {
-@@ -633,68 +636,105 @@ object MmkvManager {
+                 block()
+             } finally {
+-                mainStorage.unlock()
++                NativeIndexLock.release(mainStorage)
+             }
+         }
+     }
+@@ -585,7 +594,7 @@ object MmkvManager {
+      * @return The number of profile payloads removed, or null if cleanup could not run safely.
+      */
+     internal fun removeOrphanedServerProfiles(): Int? = synchronized(mainStorage) {
+-        mainStorage.lock()
++        NativeIndexLock.acquire(mainStorage)
+         try {
+             val indexedServersBySubscription = mainStorage.allKeys().orEmpty()
+                 .asSequence()
+@@ -621,7 +630,7 @@ object MmkvManager {
+             }
+             orphans.size
+         } finally {
+-            mainStorage.unlock()
++            NativeIndexLock.release(mainStorage)
+         }
+     }
+ 
+@@ -633,68 +642,111 @@ object MmkvManager {
          return subscriptionId?.ifEmpty { DEFAULT_SUBSCRIPTION_ID } ?: DEFAULT_SUBSCRIPTION_ID
      }
  
@@ -141,9 +180,11 @@ index 3e6db75..ea94a54 100644
 +    // Only a legacy store with no index can bootstrap from SUB. An empty index is intentional.
 +    fun repairSubscriptions() = withProfileIndexLock {
 +        mainStorage.decodeString(PENDING_DELETE)?.let { finishRemoval(it) }
-+        val ids = if (mainStorage.containsKey(KEY_SUB_IDS)) decodeSubsList()
-+            else subStorage.allKeys()?.toMutableList() ?: mutableListOf()
-+        writeOrder(ids.filter { it.isNotBlank() && subStorage.containsKey(it) }.distinct())
++        val raw = mainStorage.decodeString(KEY_SUB_IDS)
++        val ids = if (raw == null) subStorage.allKeys()?.toList().orEmpty()
++            else JsonUtil.fromJsonSafe(raw, Array<String>::class.java)?.toList() ?: return@withProfileIndexLock
++        val live = ids.filter { it.isNotBlank() && subStorage.decodeString(it) != null }.distinct()
++        if (raw == null || live != ids) writeOrder(live)
 +        val kept = mutableListOf<SubscriptionCache>()
 +        val sources = decodeSubscriptions().filter { it.guid != DEFAULT_SUBSCRIPTION_ID }
 +            .sortedByDescending { decodeServerList(it.guid).isNotEmpty() }
@@ -204,7 +245,11 @@ index 3e6db75..ea94a54 100644
 +        if (decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, "") == id) {
 +            encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, "")
 +        }
-+        removeProfilePayloads(owned)
++        owned.forEach { guid ->
++            profileFullStorage.remove(guid)
++            serverAffStorage.remove(guid)
++            serverRawStorage.remove(guid)
++        }
 +        mainStorage.remove(serverListKey(id))
 +        mainStorage.remove(PENDING_DELETE)
 +    }
@@ -254,7 +299,7 @@ index 3e6db75..ea94a54 100644
      }
  
      /**
-@@ -714,7 +754,11 @@ object MmkvManager {
+@@ -714,7 +766,11 @@ object MmkvManager {
       * @param subsList The list of subscription IDs.
       */
      fun encodeSubsList(subsList: MutableList<String>) {
@@ -319,7 +364,7 @@ index 0000000..06421f2
 +        if (other == null) emptySet() else index.toSet() - other
 +}
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
-index 89dbfcd..290a68d 100644
+index 89dbfcd..01621d8 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SubscriptionUpdater.kt
 @@ -82,11 +82,10 @@ object SubscriptionUpdater {
@@ -337,6 +382,30 @@ index 89dbfcd..290a68d 100644
      }
  
      // -------------------------------------------------------------------------
+@@ -104,12 +103,12 @@ object SubscriptionUpdater {
+         val rw = RemoteWorkManager.getInstance(context)
+         if (!subItem.autoUpdate) {
+             cancelOne(context, subId)
+-            LogUtil.d(AppConfig.TAG, "SubscriptionUpdater: cancelled task for ${subItem.remarks}")
++            LogUtil.d(AppConfig.TAG, "SubscriptionUpdater: cancelled task for $subId")
+             return
+         }
+ 
+         if (subItem.url.isEmpty()) {
+-            LogUtil.i(AppConfig.TAG, "SubscriptionUpdater: url isEmpty for ${subItem.remarks}, skip")
++            LogUtil.i(AppConfig.TAG, "SubscriptionUpdater: url isEmpty for $subId, skip")
+             return
+         }
+ 
+@@ -152,7 +151,7 @@ object SubscriptionUpdater {
+ 
+         LogUtil.i(
+             AppConfig.TAG,
+-            "SubscriptionUpdater: scheduled [${subItem.remarks}] interval=${intervalMinutes}min " +
++            "SubscriptionUpdater: scheduled [$subId] interval=${intervalMinutes}min " +
+                     "initialDelay=${initialDelayMillis / 1000}s policy=$existingWorkPolicy"
+         )
+     }
 @@ -176,7 +175,7 @@ object SubscriptionUpdater {
                  return Result.success()
              }
@@ -2740,6 +2809,18 @@ index 0000000..6c05ac2
 +        if (runAttemptCount < 2) Result.retry() else Result.success()
 +    }
 +}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt
+index 9239690..5382457 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt
+@@ -167,7 +167,6 @@ object HttpUtil {
+ 
+             val headersMap = JsonUtil.parseHeadersToMap(request.requestHeaders)
+             for ((key, value) in headersMap) {
+-                LogUtil.d(AppConfig.TAG, "Adding custom header: $key = $value")
+                 try {
+                     requestBuilder.header(key, value)
+                 } catch (_: IllegalArgumentException) {
 diff --git a/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml b/WispVPN/V2rayNG/app/src/main/res/drawable/wisp_icon_background.xml
 new file mode 100644
 index 0000000..3677023
@@ -3359,7 +3440,7 @@ index 73af792..65b2ad0 100644
 +    <string name="wisp_skip">Skip this version</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
-index 10f3030..41e10ff 100644
+index 10f3030..4aab7e2 100644
 --- a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
 +++ b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt
 @@ -1,6 +1,8 @@
@@ -3371,7 +3452,7 @@ index 10f3030..41e10ff 100644
  import com.tencent.mmkv.MMKV
  import com.v2ray.ang.dto.entities.SubscriptionItem
  import com.v2ray.ang.util.JsonUtil
-@@ -17,18 +19,25 @@ import org.mockito.kotlin.verify
+@@ -17,18 +19,23 @@ import org.mockito.kotlin.verify
  import org.mockito.kotlin.whenever
  
  class SubscriptionIndexTest {
@@ -3389,16 +3470,14 @@ index 10f3030..41e10ff 100644
                  values[it.getArgument(0)] = it.getArgument(1)
                  true
              }
-+            whenever(storage.containsKey(any())).thenAnswer { values.containsKey(it.getArgument<String>(0)) }
-+            whenever(storage.remove(any())).thenAnswer { values.remove(it.getArgument<String>(0)); storage }
-+            org.mockito.Mockito.doAnswer { invocation ->
-+                invocation.getArgument<Array<String>>(0).forEach { values.remove(it) }
-+                null
-+            }.`when`(storage).removeValuesForKeys(any<Array<String>>())
++            whenever(storage.remove(any())).thenAnswer {
++                values.remove(it.getArgument<String>(0))
++                storage
++            }
              whenever(storage.allKeys()).thenAnswer { values.keys.toTypedArray() }
          }
      }
-@@ -94,7 +103,76 @@ class SubscriptionIndexTest {
+@@ -94,18 +101,103 @@ class SubscriptionIndexTest {
          }
      }
  
@@ -3475,7 +3554,20 @@ index 10f3030..41e10ff 100644
          private val main: MMKV = mock()
          private val subs: MMKV = mock()
          private val settings: MMKV = mock()
-@@ -106,6 +184,13 @@ class SubscriptionIndexTest {
+ 
++        private lateinit var nativeLock: org.mockito.MockedStatic<NativeIndexLock>
++
++        @org.junit.jupiter.api.AfterAll
++        @JvmStatic
++        fun releaseHandles() {
++            nativeLock.close()
++        }
++
+         @BeforeAll
+         @JvmStatic
+         fun initializeHandles() {
++            nativeLock = mockStatic(NativeIndexLock::class.java)
+             mockStatic(MMKV::class.java).use {
                  it.`when`<MMKV> { MMKV.mmkvWithID("MAIN", MMKV.MULTI_PROCESS_MODE) }.thenReturn(main)
                  it.`when`<MMKV> { MMKV.mmkvWithID("SUB", MMKV.MULTI_PROCESS_MODE) }.thenReturn(subs)
                  it.`when`<MMKV> { MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE) }.thenReturn(settings)
