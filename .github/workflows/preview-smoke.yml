@@ -14,7 +14,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 52532119747
+          run-id: 52535579984
           name: Wisp-TV-1-unsigned
       - name: Verify TV package and prepare disposable emulator signature
         shell: bash
@@ -172,7 +172,7 @@ jobs:
           else:raise RuntimeError('DPAD could not focus EXCEPT')
           time.sleep(2)
           at('No apps selected. All apps use VPN.')
-          key(20,20)
+          key(22)
           nodes=tree()
           for _ in range(5):
               active=focus(nodes)
