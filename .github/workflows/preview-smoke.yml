@@ -26,6 +26,24 @@ jobs:
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           mkdir -p reports
           timeout 210 sdkmanager 'build-tools;37.0.0' 'emulator' 'system-images;android-34;google_apis;x86_64' >/dev/null
+          # Some Android dependencies package x86 libraries even in a universal ARM build.
+          set -euo pipefail
+          apk=Wisp-Preview-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          if unzip -Z1 "$apk" | grep -E '^lib/x86' >/dev/null; then
+              zip -q -d "$apk" 'lib/x86/*' 'lib/x86_64/*'
+              "$tools/zipalign" -P 16 -f 4 "$apk" aligned.apk
+              mv aligned.apk "$apk"
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          for abi in arm64-v8a armeabi-v7a; do
+              for lib in libmmkv.so libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
+                  unzip -Z1 "$apk" "lib/$abi/$lib"
+              done
+          done
+          "$tools/aapt" dump badging "$apk" >badging.txt
+          grep -F "package: name='com.wispvpn.tv' versionCode='4000001' versionName='1.0.0-tv.1'" badging.txt
+          sha256sum "$apk" > SHA256SUMS
           SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           # Both emulator-only copies use the same disposable identity.
           keytool -genkeypair -keystore "$RUNNER_TEMP/ui.jks" -storepass android -keypass android -alias ui -dname CN=Emulator -keyalg RSA -validity 2
@@ -33,6 +51,14 @@ jobs:
             "$SIGN" sign --ks "$RUNNER_TEMP/ui.jks" --ks-pass pass:android --out "$f-test.apk" "$f.apk"
             "$SIGN" verify "$f-test.apk"
           done
+      - name: Save aligned TV APK before signing
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wisp-TV-1-arm
+          path: |
+            Wisp-Preview-unsigned.apk
+            SHA256SUMS
+          retention-days: 7
       - name: Create Android 14 emulator
         shell: bash
         run: |
