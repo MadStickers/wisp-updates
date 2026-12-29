@@ -712,27 +712,18 @@ index 98be4ce..18b0bc1 100644
                  }
              }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
-index b0f98ed..e185d9c 100644
+index b0f98ed..a9ecb22 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
-@@ -1,5 +1,16 @@
+@@ -1,5 +1,7 @@
  package com.v2ray.ang.ui.main
  
-+import androidx.compose.foundation.lazy.rememberLazyListState
-+import androidx.compose.foundation.interaction.collectIsDraggedAsState
-+import androidx.compose.foundation.text.KeyboardActions
-+import androidx.compose.foundation.text.KeyboardOptions
-+import androidx.compose.ui.text.input.ImeAction
-+import androidx.compose.ui.focus.onFocusChanged
-+import androidx.compose.ui.platform.LocalFocusManager
-+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-+import androidx.activity.compose.BackHandler
-+import androidx.compose.ui.graphics.Color
-+import androidx.compose.foundation.ExperimentalFoundationApi
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
  import androidx.compose.animation.core.animateDpAsState
  import androidx.compose.animation.core.tween
  import androidx.compose.foundation.background
-@@ -7,6 +18,9 @@ import androidx.compose.foundation.layout.*
+@@ -7,6 +9,9 @@ import androidx.compose.foundation.layout.*
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
  import androidx.compose.foundation.selection.toggleable
@@ -742,26 +733,26 @@ index b0f98ed..e185d9c 100644
  import androidx.compose.foundation.shape.CircleShape
  import androidx.compose.foundation.shape.RoundedCornerShape
  import androidx.compose.material3.*
-@@ -32,8 +46,9 @@ import com.v2ray.ang.util.AppIconFetcher
- internal fun wispAppViaVpn(enabled: Boolean, bypass: Boolean, empty: Boolean, member: Boolean) =
+@@ -33,7 +38,7 @@ internal fun wispAppViaVpn(enabled: Boolean, bypass: Boolean, empty: Boolean, me
      !enabled || empty || member != bypass
  
-+@OptIn(ExperimentalFoundationApi::class)
  @Composable
 -internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
 +internal fun GraphApps(model: PerAppProxyViewModel) {
      val apps by model.displayedApps.collectAsStateWithLifecycle()
      val enabled by model.perAppProxyEnabled.collectAsStateWithLifecycle()
      val bypass by model.bypassApps.collectAsStateWithLifecycle()
-@@ -45,33 +60,98 @@ internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
-     var query by rememberSaveable { mutableStateOf("") }
+@@ -42,45 +47,67 @@ internal fun GraphApps(model: PerAppProxyViewModel, more: () -> Unit) {
+     val error by model.rulesError.collectAsStateWithLifecycle()
+     val g = LocalGraph.current
+     val context = LocalContext.current
+-    var query by rememberSaveable { mutableStateOf("") }
      LaunchedEffect(model) {
          model.reloadRules()
 -        model.loadApps(context)
-+
++        model.filterApps("")
      }
-+    LaunchedEffect(enabled) { if (enabled) model.loadApps(context) }
-     LaunchedEffect(query) { model.filterApps(query) }
+-    LaunchedEffect(query) { model.filterApps(query) }
 -    val visible = remember(apps) { apps.filterNot { it.packageName == AppConfig.ANG_PACKAGE } }
 -    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(),
 -        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
@@ -774,37 +765,14 @@ index b0f98ed..e185d9c 100644
 -                    label = { Text(stringResource(R.string.menu_item_search)) },
 -                    leadingIcon = { Icon(painterResource(R.drawable.ic_search_24dp), null, tint = g.ink) })
 -                GraphTool(R.drawable.ic_more_vert_24dp, stringResource(R.string.acc_more), more)
++    LaunchedEffect(enabled) { if (enabled) model.loadApps(context) }
 +    var onlyMarked by rememberSaveable { mutableStateOf(false) }
-+    var searching by rememberSaveable { mutableStateOf(false) }
-+    val focus = LocalFocusManager.current
-+    val keyboard = LocalSoftwareKeyboardController.current
-+    val normal = rememberLazyListState()
-+    val filtered = rememberLazyListState()
-+    val list = if (searching) filtered else normal
-+    val dragging by list.interactionSource.collectIsDraggedAsState()
-+    fun endSearch() {
-+        focus.clearFocus()
-+        keyboard?.hide()
-+        query = ""
-+        searching = false
-+    }
-+    BackHandler(enabled = searching) { endSearch() }
-+    LaunchedEffect(dragging) {
-+        if (dragging && searching) {
-+            keyboard?.hide()
-+            focus.clearFocus()
-+        }
-+    }
-+    LaunchedEffect(query, onlyMarked) {
-+        if (searching) filtered.scrollToItem(0)
-+    }
 +    val visible = remember(apps, onlyMarked, selected) {
 +        apps.filter { it.packageName != AppConfig.ANG_PACKAGE && (!onlyMarked || it.packageName in selected) }
 +    }
-+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(), state = list,
-+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-+        if (!searching || !enabled) item("mode") {
++    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
++        Column(Modifier.weight(.43f).verticalScroll(rememberScrollState()),
++            verticalArrangement = Arrangement.spacedBy(16.dp)) {
 +            val current = VpnAppMode.from(enabled, bypass)
 +            Column(Modifier.fillMaxWidth().relief(g).selectableGroup().padding(6.dp)) {
 +                VpnAppMode.entries.forEach { mode ->
@@ -824,56 +792,59 @@ index b0f98ed..e185d9c 100644
 +                        Text(stringResource(title), color = if (active) g.ink else g.text)
 +                    }
 +                }
++            }
++            if (error) Text(stringResource(R.string.toast_failure), color = g.text)
++            if (enabled) {
++                GraphButton(stringResource(R.string.wisp_apps_mode_selected) + " · " + selected.size,
++                    Modifier.fillMaxWidth(), hot = onlyMarked) { onlyMarked = !onlyMarked }
              }
          }
 -        item("policy") {
 -            GraphSwitch(stringResource(R.string.wisp_apps_mode_selected),
 -                stringResource(if (enabled) R.string.wisp_apps_intro else R.string.wisp_apps_mode_all),
 -                enabled, true) { model.setRuleMode(false, it) }
-+        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
-+        if (!enabled) return@LazyColumn
-+        if (!searching) item("policy") {
+-        }
+-        if (enabled) item("bypass") {
+-            GraphSwitch(stringResource(R.string.wisp_apps_bypass), stringResource(R.string.wisp_apps_bypass_hint),
+-                bypass, true) { model.setRuleMode(true, it) }
+-        }
+-        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
+-        if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+-        if (visible.isEmpty() && !loading) item("empty") {
+-            Text(stringResource(R.string.graph_no_apps), color = g.sub)
+-        }
+-        items(visible, key = { "package/" + it.packageName }) { app ->
+-            val member = app.packageName in selected
+-            val via = wispAppViaVpn(enabled, bypass, selected.isEmpty(), member)
+-            GraphSwitch(app.appName, stringResource(if (via) R.string.graph_via else R.string.graph_direct),
+-                member, enabled, app.packageName) { model.changePackage(app.packageName) }
++        Column(Modifier.weight(.57f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            if (!enabled) {
++                Text(stringResource(R.string.wisp_apps_mode_all), color = g.sub)
++                return@Column
++            }
 +            Text(stringResource(when {
 +                selected.isEmpty() -> R.string.graph_empty_rule
 +                bypass -> R.string.graph_except_vpn
 +                else -> R.string.graph_only_vpn
 +            }), color = g.sub)
-         }
--        if (enabled) item("bypass") {
--            GraphSwitch(stringResource(R.string.wisp_apps_bypass), stringResource(R.string.wisp_apps_bypass_hint),
--                bypass, true) { model.setRuleMode(true, it) }
-+        stickyHeader(key = "search") {
-+            val shape = RoundedCornerShape(18.dp)
-+            Row(Modifier.fillMaxWidth().background(g.mid, shape).relief(g, shape, inset = true),
-+                verticalAlignment = Alignment.CenterVertically) {
-+                TextField(value = query, onValueChange = { query = it; searching = true }, singleLine = true,
-+                    modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) searching = true },
-+                    placeholder = { Text(stringResource(R.string.menu_item_search)) },
-+                    leadingIcon = { Icon(painterResource(R.drawable.ic_search_24dp), null, tint = g.ink) },
-+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
-+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-+                        unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
-+                        unfocusedIndicatorColor = Color.Transparent))
-+                if (searching) IconButton(onClick = { endSearch() }) {
-+                    Icon(painterResource(R.drawable.ic_graph_close), stringResource(R.string.logcat_clear), tint = g.ink)
-+                } else {
-+                    Row(Modifier.clip(shape).tvFocus().toggleable(onlyMarked, role = Role.Checkbox) { onlyMarked = it }
-+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
-+                        verticalAlignment = Alignment.CenterVertically) {
-+                        val tint = if (onlyMarked) g.ink else g.sub
-+                        Icon(painterResource(R.drawable.ic_graph_ok), stringResource(R.string.wisp_apps_mode_selected),
-+                            Modifier.size(18.dp), tint = tint)
-+                        Text(selected.size.toString(), Modifier.padding(start = 4.dp), color = tint)
-+                    }
++            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp),
++                verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
++                if (visible.isEmpty() && !loading) item("empty") {
++                    Text(stringResource(R.string.graph_no_apps), color = g.sub)
++                }
++                items(visible, key = { "package/" + it.packageName }) { app ->
++                    val member = app.packageName in selected
++                    val via = wispAppViaVpn(enabled, bypass, selected.isEmpty(), member)
++                    GraphSwitch(app.appName, stringResource(if (via) R.string.graph_via else R.string.graph_direct),
++                        member, enabled, app.packageName) { model.changePackage(app.packageName) }
 +                }
 +            }
          }
--        if (error) item("error") { Text(stringResource(R.string.toast_failure), color = g.text) }
-         if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-         if (visible.isEmpty() && !loading) item("empty") {
-             Text(stringResource(R.string.graph_no_apps), color = g.sub)
-@@ -92,7 +172,7 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
+     }
+ }
+@@ -92,7 +119,7 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
      val tick = wispClick()
      val shape = RoundedCornerShape(19.dp)
      Row(Modifier.fillMaxWidth().relief(g, shape, small = true).clip(shape)
@@ -882,7 +853,7 @@ index b0f98ed..e185d9c 100644
          .padding(horizontal = 14.dp, vertical = 11.dp),
          horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
          if (appId != null) {
-@@ -104,7 +184,10 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
+@@ -104,7 +131,10 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
              AsyncImage(model = image, contentDescription = null, modifier = Modifier.size(34.dp),
                  error = painterResource(R.drawable.ic_image_24dp))
          }
@@ -2315,10 +2286,17 @@ index ce4749e..2cc99ac 100644
          }
      }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/perappproxy/PerAppProxyViewModel.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/perappproxy/PerAppProxyViewModel.kt
-index 081e821..e362d93 100644
+index 081e821..d91f3cb 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/perappproxy/PerAppProxyViewModel.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/perappproxy/PerAppProxyViewModel.kt
-@@ -83,12 +83,18 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
+@@ -1,5 +1,6 @@
+ package com.v2ray.ang.ui.perappproxy
+ 
++import android.content.Intent
+ import android.app.Application
+ import android.content.Context
+ import androidx.lifecycle.viewModelScope
+@@ -83,12 +84,18 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
          _bypassApps.value = MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS, false)
      }
  
@@ -2343,7 +2321,21 @@ index 081e821..e362d93 100644
              SettingsChangeManager.makeRestartService()
          }
      }
-@@ -315,3 +321,12 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
+@@ -151,7 +158,12 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
+         launchLoading {
+             try {
+                 val list = AppManagerUtil.loadNetworkAppList(applicationContext)
+-                val apps = withContext(Dispatchers.Default) { sortApps(list) }
++                val apps = withContext(Dispatchers.Default) { val launchable = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
++                        .flatMap { category ->
++                            applicationContext.packageManager.queryIntentActivities(
++                                Intent(Intent.ACTION_MAIN).addCategory(category), 0)
++                        }.mapTo(hashSetOf()) { it.activityInfo.packageName }
++                    sortApps(list).sortedBy { it.packageName !in launchable } }
+                 appsAll = apps
+                 _displayedApps.value = applyFilter(currentQuery)
+             } catch (e: CancellationException) {
+@@ -315,3 +327,12 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
          SettingsChangeManager.makeRestartService()
      }
  }
