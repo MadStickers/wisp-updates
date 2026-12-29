@@ -141,25 +141,38 @@ jobs:
               x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
               sh('input','tap',str((x+r)//2),str((y+b)//2))
               time.sleep(1.5)
+          def focusedLabels():
+              active=focus(tree())
+              return [] if active is None else labels(list(active.iter('node')))
+          def nav(label):
+              tabs=['Home','Servers','Apps','Settings']
+              for _ in range(6):
+                  current=focusedLabels()
+                  print('Focus',current,flush=True)
+                  if label in current:
+                      key(23);time.sleep(1);return
+                  here=next((x for x in tabs if x in current),None)
+                  if here is None: key(21)
+                  else:key(20 if tabs.index(here)<tabs.index(label) else 19)
+              raise RuntimeError('nav '+label)
           launch()
           time.sleep(3)
           at('Disconnected')
-          key(20,23)
+          nav('Servers')
           at('Manage subscriptions')
-          key(20,23)
+          nav('Apps')
           at('All apps')
           key(22)
-          nodes=tree()
-          for _ in range(4):
-              active=focus(nodes)
-              if active is not None and 'All except selected apps' in labels(list(active.iter('node'))):
+          for _ in range(6):
+              current=focusedLabels()
+              print('Mode',current,flush=True)
+              if 'All except selected apps' in current:
                   key(23);break
-              key(20)
-              nodes=tree()
+              key(20 if 'All apps' in current or 'Only selected apps' in current else 19)
           else:raise RuntimeError('DPAD could not focus EXCEPT')
           time.sleep(2)
           at('No apps selected. All apps use VPN.')
-          key(20,20,20)
+          key(20,20)
           nodes=tree()
           for _ in range(5):
               active=focus(nodes)
@@ -171,10 +184,12 @@ jobs:
           key(4)
           sh('am','force-stop',pkg)
           launch()
-          key(20,20,23)
+          nav("Apps")
           at('Selected apps bypass VPN. All others use VPN.')
           at('Direct')
           key(4)
+          sh('svc','wifi','enable')
+          time.sleep(3)
           click('Connect a phone')
           time.sleep(2)
           at('Enter a link manually')
