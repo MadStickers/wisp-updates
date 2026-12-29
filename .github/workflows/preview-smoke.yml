@@ -14,7 +14,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 52535579984
+          run-id: 52542681383
           name: Wisp-TV-1-unsigned
       - name: Verify TV package and prepare disposable emulator signature
         shell: bash
@@ -42,7 +42,7 @@ jobs:
               done
           done
           "$tools/aapt" dump badging "$apk" >badging.txt
-          grep -F "package: name='com.wispvpn.tv' versionCode='4000001' versionName='1.0.0-tv.1'" badging.txt
+          grep -F "package: name='com.wispvpn.tv' versionCode='4000002' versionName='1.0.0-tv.2'" badging.txt
           sha256sum "$apk" > SHA256SUMS
           SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           # Both emulator-only copies use the same disposable identity.
@@ -187,6 +187,39 @@ jobs:
           nav("Apps")
           at('Selected apps bypass VPN. All others use VPN.')
           at('Direct')
+          nav("Settings")
+          def checked(label):
+              for n in tree():
+                  if n.get('checkable')=='true' and label in labels(list(n.iter('node'))):
+                      return n.get('checked')=='true'
+              raise RuntimeError('Missing switch '+label)
+          boot='Connect at startup'
+          wake='Reconnect after sleep'
+          at(boot)
+          key(22)
+          for _ in range(8):
+              if boot in focusedLabels(): break
+              key(19)
+          else:raise RuntimeError("Startup focus")
+          for name in (boot,wake):
+              assert name in focusedLabels()
+              assert not checked(name)
+              key(23)
+              assert checked(name)
+              key(20)
+          assert "Appearance" in focusedLabels()
+          key(23)
+          at("Theme")
+          current=focus(tree())
+          assert current is not None, 'No initial focus in palette'
+          key(20)
+          assert focus(tree()) is not None
+          key(4)
+          sh('am','force-stop',pkg)
+          launch()
+          nav("Settings")
+          assert checked(boot) and checked(wake)
+          print("TV prefs and palette OK")
           key(4)
           sh('svc','wifi','enable')
           time.sleep(3)
