@@ -1,25 +1,41 @@
 diff --git a/WispVPN/V2rayNG/app/build.gradle.kts b/WispVPN/V2rayNG/app/build.gradle.kts
-index 91eae46..b856112 100644
+index 91eae46..351adf8 100644
 --- a/WispVPN/V2rayNG/app/build.gradle.kts
 +++ b/WispVPN/V2rayNG/app/build.gradle.kts
-@@ -13,8 +13,8 @@ android {
-         applicationId = "com.wispvpn.preview"
+@@ -10,11 +10,11 @@ android {
+     compileSdk = 37
+ 
+     defaultConfig {
+-        applicationId = "com.wispvpn.preview"
++        applicationId = "com.wispvpn.tv"
          minSdk = 24
          targetSdk = 37
 -        versionCode = 758
 -        versionName = "2.3.11-wisp.8"
-+        versionCode = 765
-+        versionName = "2.3.11-wisp.15"
++        versionCode = 1
++        versionName = "1.0.0-tv.1"
  
          val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
          splits {
+@@ -31,7 +31,7 @@ android {
+                         "x86"
+                     )
+                 }
+-                isUniversalApk = abiFilterList.isNullOrEmpty()
++                isUniversalApk = true
+             }
+         }
+ 
 diff --git a/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml b/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
-index 8799e3e..e49cbf6 100644
+index 8799e3e..9a59cbd 100644
 --- a/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
 +++ b/WispVPN/V2rayNG/app/src/main/AndroidManifest.xml
-@@ -46,7 +46,8 @@
+@@ -44,9 +44,10 @@
+ 
+     <application
          android:name=".AngApplication"
-         android:allowBackup="true"
+-        android:allowBackup="true"
++        android:allowBackup="false"
          android:banner="@drawable/ic_wisp_banner"
 -        android:icon="@drawable/ic_wisp_launcher"
 +        android:icon="@mipmap/wisp_icon"
@@ -27,6 +43,14 @@ index 8799e3e..e49cbf6 100644
          android:label="@string/app_name"
          android:networkSecurityConfig="@xml/network_security_config"
          android:supportsRtl="true"
+@@ -64,6 +65,7 @@
+ 
+         <activity
+             android:name=".ui.main.MainActivity"
++            android:screenOrientation="landscape"
+             android:exported="true"
+             android:launchMode="singleTask">
+             <intent-filter>
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt
 index 7aba0c1..5d06c16 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreServiceManager.kt
@@ -688,7 +712,7 @@ index 98be4ce..18b0bc1 100644
                  }
              }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
-index b0f98ed..d7f2628 100644
+index b0f98ed..e185d9c 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphApps.kt
 @@ -1,5 +1,16 @@
@@ -792,7 +816,7 @@ index b0f98ed..d7f2628 100644
 +                    val active = current == mode
 +                    val shape = RoundedCornerShape(16.dp)
 +                    Row(Modifier.fillMaxWidth().then(if (active) Modifier.relief(g, shape, inset = true) else Modifier)
-+                        .clip(shape).selectable(active, role = Role.RadioButton, onClick = { onlyMarked = false; model.setVpnMode(mode) })
++                        .clip(shape).tvFocus().selectable(active, role = Role.RadioButton, onClick = { onlyMarked = false; model.setVpnMode(mode) })
 +                        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
 +                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                        RadioButton(selected = active, onClick = null,
@@ -834,7 +858,7 @@ index b0f98ed..d7f2628 100644
 +                if (searching) IconButton(onClick = { endSearch() }) {
 +                    Icon(painterResource(R.drawable.ic_graph_close), stringResource(R.string.logcat_clear), tint = g.ink)
 +                } else {
-+                    Row(Modifier.clip(shape).toggleable(onlyMarked, role = Role.Checkbox) { onlyMarked = it }
++                    Row(Modifier.clip(shape).tvFocus().toggleable(onlyMarked, role = Role.Checkbox) { onlyMarked = it }
 +                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
 +                        verticalAlignment = Alignment.CenterVertically) {
 +                        val tint = if (onlyMarked) g.ink else g.sub
@@ -849,6 +873,15 @@ index b0f98ed..d7f2628 100644
          if (loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
          if (visible.isEmpty() && !loading) item("empty") {
              Text(stringResource(R.string.graph_no_apps), color = g.sub)
+@@ -92,7 +172,7 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
+     val tick = wispClick()
+     val shape = RoundedCornerShape(19.dp)
+     Row(Modifier.fillMaxWidth().relief(g, shape, small = true).clip(shape)
+-        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { tick(); change(it) })
++        .tvFocus().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { tick(); change(it) })
+         .padding(horizontal = 14.dp, vertical = 11.dp),
+         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+         if (appId != null) {
 @@ -104,7 +184,10 @@ private fun GraphSwitch(name: String, hint: String, checked: Boolean, enabled: B
              AsyncImage(model = image, contentDescription = null, modifier = Modifier.size(34.dp),
                  error = painterResource(R.drawable.ic_image_24dp))
@@ -1040,7 +1073,7 @@ index 3990b39..763df9f 100644
 +        .innerShadow(shape, Shadow(radius = 1.dp, color = Color(0x22000000), offset = DpOffset((-1).dp, (-1).dp)))
  }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
-index a469d38..860bbaf 100644
+index a469d38..6940ba9 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/GraphiteControls.kt
 @@ -14,6 +14,8 @@ import androidx.compose.runtime.*
@@ -1072,6 +1105,15 @@ index a469d38..860bbaf 100644
                  .background(g.accent.base, CircleShape).border(2.dp, g.mid, CircleShape))
          }
      }
+@@ -51,7 +55,7 @@ internal fun GraphButton(label: String, modifier: Modifier = Modifier, icon: Int
+     val shape = RoundedCornerShape(16.dp)
+     val tint = if (!enabled) g.mute else if (hot) g.onAccent else g.ink
+     Row(modifier.heightIn(min = 48.dp).relief(g, shape, inset = !enabled, small = true, hot = hot)
+-        .clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
++        .clip(shape).tvFocus().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+         .padding(horizontal = 10.dp, vertical = 9.dp),
+         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+         verticalAlignment = Alignment.CenterVertically) {
 @@ -92,11 +96,11 @@ internal fun GraphHeader(page: String, about: () -> Unit, appearance: () -> Unit
  }
  
@@ -1087,7 +1129,12 @@ index a469d38..860bbaf 100644
          listOf(
              Triple("home", R.string.wisp_home, R.drawable.ic_graph_home),
              Triple("servers", R.string.wisp_servers, R.drawable.ic_graph_place),
-@@ -110,7 +114,15 @@ internal fun GraphNav(page: String, choose: (String) -> Unit) {
+@@ -106,11 +110,19 @@ internal fun GraphNav(page: String, choose: (String) -> Unit) {
+             val current = id == page || (id == "menu" && page == "about")
+             val tint = if (current) g.ink else g.mute
+             Column(Modifier.weight(1f).clip(RoundedCornerShape(17.dp))
+-                .selectable(current, role = Role.Tab, onClick = { choose(id) }).padding(vertical = 2.dp),
++                .tvFocus().selectable(current, role = Role.Tab, onClick = { choose(id) }).padding(vertical = 2.dp),
                  horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                  Box(Modifier.size(36.dp).then(if (current) Modifier.relief(g, CircleShape, small = true)
                      else Modifier), contentAlignment = Alignment.Center) {
@@ -1104,8 +1151,26 @@ index a469d38..860bbaf 100644
                  }
                  Text(stringResource(title), fontSize = 11.sp, lineHeight = 16.sp, color = tint,
                      fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+@@ -159,7 +171,7 @@ internal fun GraphPalette(dismiss: () -> Unit, action: (MainAction) -> Unit) {
+                 val shape = RoundedCornerShape(17.dp)
+                 Column(Modifier.weight(1f).heightIn(min = 75.dp)
+                     .relief(g, shape, inset = selected, small = true).clip(shape)
+-                    .selectable(selected, role = Role.RadioButton, onClick = {
++                    .tvFocus().selectable(selected, role = Role.RadioButton, onClick = {
+                         tick()
+                         action(MainAction.SetThemeMode(id))
+                     }).padding(vertical = 8.dp),
+@@ -182,7 +194,7 @@ internal fun GraphPalette(dismiss: () -> Unit, action: (MainAction) -> Unit) {
+                 val name = stringResource(item.label)
+                 Box(Modifier.size(50.dp).then(if (current) Modifier.relief(g, CircleShape, inset = true)
+                     else Modifier).clip(CircleShape).semantics { contentDescription = name }
+-                    .selectable(current, role = Role.RadioButton, onClick = {
++                    .tvFocus().selectable(current, role = Role.RadioButton, onClick = {
+                         tick()
+                         action(MainAction.SetWispAccent(item.key))
+                     }).padding(7.dp).relief(g, CircleShape, small = true).background(item.face, CircleShape),
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
-index cec0d0a..3954d5a 100644
+index cec0d0a..5d7ca5d 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainActivity.kt
 @@ -1,5 +1,7 @@
@@ -1116,10 +1181,11 @@ index cec0d0a..3954d5a 100644
  import android.content.Intent
  import android.net.VpnService
  import android.os.Build
-@@ -96,24 +98,41 @@ class MainActivity : HelperBaseComponentActivity() {
+@@ -96,24 +98,42 @@ class MainActivity : HelperBaseComponentActivity() {
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
++        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 +        lifecycleScope.launch {
 +            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
 +                mainViewModel.connectionNotices.collect { event ->
@@ -1596,8 +1662,333 @@ index 31fc3e4..9fe65f9 100644
          _uiState.update { state ->
              state.copy(
                  sessionStartMs = if (running) startedMs?.takeIf { it > 0 } else null,
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvGraphite.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvGraphite.kt
+new file mode 100644
+index 0000000..cc4ac3b
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvGraphite.kt
+@@ -0,0 +1,203 @@
++package com.v2ray.ang.ui.main
++
++import android.content.Context
++import android.content.pm.PackageManager
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++import android.os.Build
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.foundation.*
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.composed
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.focus.onFocusChanged
++import androidx.compose.ui.graphics.Shape
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.repeatOnLifecycle
++import com.v2ray.ang.R
++import com.v2ray.ang.util.QRCodeDecoder
++import java.net.Inet4Address
++import kotlinx.coroutines.*
++
++internal fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
++    var focus by remember { mutableStateOf(false) }
++    val alpha by animateFloatAsState(if (focus) 1f else 0f, label = "TV focus")
++    onFocusChanged { focus = it.isFocused }.border(3.dp, LocalGraph.current.ink.copy(alpha = alpha), shape)
++}
++
++@Composable
++internal fun TvFrame(page: String, go: (String) -> Unit, busy: Boolean, content: @Composable () -> Unit) {
++    val g = LocalGraph.current
++    val start = remember { FocusRequester() }
++    val nav = listOf(
++        Triple("home", R.string.wisp_home, R.drawable.ic_graph_home),
++        Triple("servers", R.string.wisp_servers, R.drawable.ic_graph_place),
++        Triple("apps", R.string.wisp_apps_short, R.drawable.ic_graph_grid),
++        Triple("menu", R.string.title_settings, R.drawable.ic_graph_gear)
++    )
++    Row(Modifier.fillMaxSize().background(g.panel).systemBarsPadding().padding(horizontal = 32.dp, vertical = 22.dp),
++        horizontalArrangement = Arrangement.spacedBy(28.dp)) {
++        Column(Modifier.width(166.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(5.dp),
++            verticalArrangement = Arrangement.spacedBy(13.dp)) {
++            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
++                Icon(painterResource(R.drawable.ic_wisp), null, Modifier.size(34.dp), tint = g.ink)
++                Text(" Wisp TV", fontWeight = FontWeight.Bold, color = g.text, fontSize = 23.sp)
++            }
++            nav.forEach { (id, title, icon) ->
++                val active = page == id || (id == "servers" && page == "pair") || (id == "menu" && page == "about")
++                GraphButton(stringResource(title), Modifier.fillMaxWidth().then(if (id == "home") Modifier.focusRequester(start) else Modifier),
++                    icon, hot = active) { go(id) }
++            }
++        }
++        Column(Modifier.weight(1f).fillMaxHeight()) {
++            Box(Modifier.fillMaxWidth().height(4.dp)) { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
++            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { content() }
++        }
++    }
++    LaunchedEffect(Unit) { start.requestFocus() }
++}
++
++@Composable
++internal fun TvHome(state: MainUiState, directory: WispDirectory, busy: Boolean, action: (MainAction) -> Unit,
++    go: (String) -> Unit, format: (MainStatus) -> String) {
++    val g = LocalGraph.current
++    val selected = state.selectedGuid?.let { directory.byId[it] }
++    val empty = directory.sections.isEmpty() && !directory.failed
++    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
++        BoxWithConstraints(Modifier.weight(1.1f), contentAlignment = Alignment.Center) {
++            WispConnectControl(state.isRunning, state.sessionStartMs, !busy || state.isRunning,
++                chooseServer = !state.isRunning && selected == null,
++                diameter = minOf(maxWidth, maxHeight - 32.dp, 350.dp)) {
++                if (selected == null && !state.isRunning) go(if (empty) "pair" else "servers")
++                else action(MainAction.ToggleService)
++            }
++        }
++        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(9.dp),
++            verticalArrangement = Arrangement.spacedBy(16.dp)) {
++            Text(stringResource(if (state.isRunning) R.string.wisp_running else R.string.wisp_disconnected),
++                color = if (state.isRunning) g.ink else g.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
++            GraphTile(R.drawable.ic_graph_place, selected?.remarks?.ifBlank { null } ?: stringResource(R.string.wisp_choose_server),
++                selected?.typeDescription ?: stringResource(R.string.wisp_servers_hint), selected = true) { go("servers") }
++            if (empty) Text(stringResource(R.string.tv_hint), color = g.sub)
++            if (state.isRunning) {
++                GraphButton(stringResource(R.string.wisp_test), Modifier.fillMaxWidth(), R.drawable.ic_graph_pulse,
++                    enabled = !state.isTesting) { action(MainAction.TestCurrentServer) }
++                if (state.status != MainStatus.Connected) Text(format(state.status), color = g.sub, maxLines = 4,
++                    overflow = TextOverflow.Ellipsis)
++            } else GraphButton(stringResource(R.string.tv_pair), Modifier.fillMaxWidth(), R.drawable.ic_graph_scan,
++                hot = true, enabled = !busy) { go("pair") }
++        }
++    }
++}
++
++private fun localAddress(context: Context): Inet4Address {
++    val cm = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
++    val network = requireNotNull(cm.activeNetwork)
++    val caps = requireNotNull(cm.getNetworkCapabilities(network))
++    require(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
++    require(!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
++    return requireNotNull(cm.getLinkProperties(network)).linkAddresses.map { it.address }
++        .filterIsInstance<Inet4Address>().first { it.isSiteLocalAddress }
++}
++
++@Composable
++internal fun TvPair(importLink: (String) -> Unit, cancel: () -> Unit) {
++    val context = LocalContext.current
++    val owner = LocalLifecycleOwner.current
++    val g = LocalGraph.current
++    var allowed by remember { mutableStateOf(Build.VERSION.SDK_INT < 37 ||
++        context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == PackageManager.PERMISSION_GRANTED) }
++    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
++    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
++    var offer by remember { mutableStateOf<TvOffer?>(null) }
++    var seconds by remember { mutableIntStateOf(120) }
++    var issue by remember { mutableIntStateOf(0) }
++    var attempt by remember { mutableIntStateOf(0) }
++    var manual by remember { mutableStateOf(false) }
++    var typed by remember { mutableStateOf("") }
++    LaunchedEffect(allowed, attempt, manual) {
++        if (!allowed || manual) return@LaunchedEffect
++        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
++            issue = 0
++            seconds = 120
++            try {
++                val result = withContext(Dispatchers.IO) {
++                    val page = context.assets.open("wisp-pair.html").use { it.readBytes() }
++                    TvTransfer(localAddress(context), page).use { server ->
++                        val qr = requireNotNull(QRCodeDecoder.createQRCode(server.qr, 720))
++                        ensureActive()
++                        bitmap = qr
++                        server.receive({ isActive }) { seconds = it }
++                    }
++                }
++                bitmap = null
++                if (result == null) issue = R.string.tv_expired else {
++                    offer = result
++                    delay(60000)
++                    offer = null
++                    issue = R.string.tv_expired
++                }
++            } catch (e: CancellationException) { throw e }
++            catch (_: Exception) { issue = R.string.tv_network }
++            finally { bitmap = null; offer = null }
++        }
++    }
++    val received = offer
++    val qr = bitmap
++    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp),
++        verticalAlignment = Alignment.CenterVertically) {
++        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(7.dp),
++            verticalArrangement = Arrangement.spacedBy(14.dp)) {
++            Text(stringResource(R.string.tv_pair), color = g.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
++            when {
++                manual -> {
++                    OutlinedTextField(value = typed, onValueChange = { typed = it.take(8192) }, singleLine = true,
++                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
++                        label = { Text(stringResource(R.string.tv_manual)) })
++                    GraphButton(stringResource(R.string.tv_accept), Modifier.fillMaxWidth(), enabled = supportedTvLink(typed.trim())) {
++                        importLink(typed.trim())
++                    }
++                }
++                received != null -> {
++                    Text(stringResource(R.string.tv_compare), color = g.text)
++                    Text(received.code, color = g.ink, fontSize = 36.sp, letterSpacing = 5.sp)
++                    GraphButton(stringResource(R.string.action_cancel), Modifier.fillMaxWidth(), onClick = cancel)
++                    GraphButton(stringResource(R.string.tv_accept), Modifier.fillMaxWidth(), hot = true) { importLink(received.link) }
++                }
++                !allowed -> GraphButton(stringResource(R.string.permission_local_network), Modifier.fillMaxWidth()) {
++                    permission.launch("android.permission.ACCESS_LOCAL_NETWORK")
++                }
++                issue != 0 -> {
++                    Text(stringResource(issue), color = g.sub)
++                    GraphButton(stringResource(R.string.tv_retry), Modifier.fillMaxWidth()) { attempt++ }
++                }
++                else -> {
++                    Text(stringResource(R.string.tv_hint), color = g.text)
++                    Text(stringResource(R.string.tv_seconds, seconds), color = g.ink)
++                }
++            }
++            if (!manual && received == null) GraphButton(stringResource(R.string.tv_manual), Modifier.fillMaxWidth()) { manual = true }
++            if (received == null) GraphButton(stringResource(R.string.action_cancel), Modifier.fillMaxWidth(), onClick = cancel)
++        }
++        if (qr != null && !manual) Image(qr.asImageBitmap(), stringResource(R.string.tv_pair),
++            Modifier.weight(1f).aspectRatio(1f).padding(6.dp))
++    }
++}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvTransfer.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvTransfer.kt
+new file mode 100644
+index 0000000..2897fc0
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/TvTransfer.kt
+@@ -0,0 +1,110 @@
++package com.v2ray.ang.ui.main
++
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.net.ServerSocket
++import java.net.Socket
++import java.net.SocketTimeoutException
++import java.net.URI
++import java.security.SecureRandom
++import java.util.concurrent.TimeUnit
++import javax.crypto.Cipher
++import javax.crypto.spec.GCMParameterSpec
++import javax.crypto.spec.SecretKeySpec
++
++internal class TvOffer(val code: String, val link: String)
++
++internal fun supportedTvLink(raw: String): Boolean {
++    if (raw.length !in 8..8192 || raw.any { it.isWhitespace() || it.isISOControl() }) return false
++    val scheme = raw.substringBefore("://")
++    if (scheme !in setOf("https", "vless", "hysteria2", "hy2", "trojan", "ss", "vmess")) return false
++    if (!raw.startsWith("$scheme://") || raw.length <= scheme.length + 3) return false
++    return scheme != "https" || runCatching { !URI(raw).host.isNullOrBlank() }.getOrDefault(false)
++}
++
++/** One transfer per listener. Key exists only in the QR fragment and in session memory. */
++internal class TvTransfer(address: InetAddress, private val page: ByteArray) : AutoCloseable {
++    private val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
++    private val listener = ServerSocket().apply {
++        bind(InetSocketAddress(address, 0), 3)
++        soTimeout = 400
++    }
++    val origin = "http://${address.hostAddress}:${listener.localPort}"
++    val qr get() = origin + "/#" + secret.joinToString("") { "%02x".format(it) }
++    private val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
++    fun seconds(): Int = ((deadline - System.nanoTime()) / 1_000_000_000L).toInt().coerceIn(0,120)
++
++    fun receive(active: () -> Boolean, tick: (Int) -> Unit): TvOffer? {
++        while (active() && seconds() > 0) {
++            tick(seconds())
++            val peer = try { listener.accept() } catch (_: SocketTimeoutException) { continue }
++            peer.use { socket ->
++                val offer = try { handle(socket, active) } catch (_: Exception) { null }
++                if (offer != null && active() && seconds() > 0) return offer
++            }
++        }
++        return null
++    }
++
++    private fun handle(socket: Socket, active: () -> Boolean): TvOffer? {
++        socket.soTimeout = 1700
++        val start = System.nanoTime()
++        val stream = socket.getInputStream().buffered()
++        var remaining = 8192
++        fun line(): String = buildString {
++            while (true) {
++                require(--remaining > 0 && active() && System.nanoTime() - start < 3_000_000_000L)
++                val c = stream.read()
++                if (c == 10) break
++                require(c in 32..126 || c == 13)
++                if (c != 13) append(c.toChar())
++            }
++        }
++        val request = line()
++        val fields = mutableMapOf<String,String>()
++        while (true) {
++            val row = line()
++            if (row.isEmpty()) break
++            val name = row.substringBefore(':').lowercase()
++            require(name !in fields)
++            fields[name] = row.substringAfter(':').trim()
++        }
++        require(fields["host"] == origin.removePrefix("http://") && "transfer-encoding" !in fields)
++        fun send(data: ByteArray, type: String) {
++            val headers = listOf("HTTP/1.1 200 OK", "Connection: close", "Cache-Control: no-store",
++                "Referrer-Policy: no-referrer", "X-Content-Type-Options: nosniff", "X-Frame-Options: DENY",
++                "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'",
++                "Content-Type: $type; charset=utf-8", "Content-Length: ${data.size}", "", "")
++            socket.getOutputStream().apply { write(headers.joinToString("\r\n").toByteArray()); write(data); flush() }
++        }
++        if (request == "GET / HTTP/1.1") {
++            send(page, "text/html")
++            return null
++        }
++        require(request == "POST /send HTTP/1.1" && fields["origin"] == origin)
++        require(fields["content-type"] == "application/octet-stream")
++        val size = fields.getValue("content-length").toInt()
++        require(size in 36..16512)
++        val bytes = ByteArray(size)
++        var at = 0
++        while (at < size) {
++            require(active() && System.nanoTime() - start < 3_000_000_000L)
++            val n = stream.read(bytes, at, size - at)
++            require(n > 0)
++            at += n
++        }
++        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
++        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(secret, "AES"), GCMParameterSpec(128, bytes, 0, 12))
++        val value = String(cipher.doFinal(bytes, 12, size - 12), Charsets.UTF_8)
++        val code = value.substringBefore('\n')
++        val link = value.substringAfter('\n', "")
++        require(code.matches(Regex("[0-9]{6}")) && supportedTvLink(link) && active() && seconds() > 0)
++        send("OK".toByteArray(), "text/plain")
++        return TvOffer(code, link)
++    }
++
++    override fun close() {
++        listener.close()
++        secret.fill(0)
++    }
++}
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
-index a112c35..474f456 100644
+index a112c35..86c2d6b 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispScreen.kt
 @@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1617,7 +2008,7 @@ index a112c35..474f456 100644
      var showTheme by rememberSaveable { mutableStateOf(false) }
      var deleteTarget by rememberSaveable(stateSaver = ServerDeleteTarget.Saver) {
          mutableStateOf<ServerDeleteTarget?>(null)
-@@ -55,18 +52,10 @@ fun WispScreen(
+@@ -55,39 +52,20 @@ fun WispScreen(
      fun navigate(target: String) {
          if (page == "apps" && target != page) onLeaveApps()
          page = target
@@ -1638,19 +2029,60 @@ index a112c35..474f456 100644
      }
      GraphiteTheme {
          val g = LocalGraph.current
-@@ -75,7 +64,7 @@ fun WispScreen(
-             containerColor = Color.Transparent, contentColor = g.text,
-             bottomBar = {
-                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+-        Scaffold(
+-            modifier = Modifier.fillMaxSize().background(g.panel),
+-            containerColor = Color.Transparent, contentColor = g.text,
+-            bottomBar = {
+-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
 -                    GraphNav(page, ::navigate)
-+                    GraphNav(page, state.wispUpdateVersion != null, ::navigate)
-                 }
-             },
-         ) { padding ->
-@@ -153,6 +142,14 @@ fun WispScreen(
+-                }
+-            },
+-        ) { padding ->
+-            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+-                horizontalAlignment = Alignment.CenterHorizontally) {
+-                GraphHeader(page, { navigate("about") }, { showTheme = true })
+-                Box(Modifier.fillMaxWidth().height(4.dp)) {
+-                    if (busy && page != "apps") LinearProgressIndicator(Modifier.fillMaxWidth())
+-                }
++        TvFrame(page, ::navigate, busy && page != "apps") {
+                 when (page) {
+-                    "home" -> GraphHome(state, directory, busy, onAction, onNavigate,
+-                        { navigate("servers") }, mainViewModel::formatStatus)
++                    "home" -> TvHome(state, directory, busy, onAction, ::navigate, mainViewModel::formatStatus)
++                    "pair" -> TvPair(importLink = { link ->
++                        onAction(MainAction.ImportBatchConfig(link))
++                        navigate("servers")
++                    }, cancel = { navigate("servers") })
+                     "apps" -> appsContent()
+                     "servers" -> BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+                         val dense = maxHeight < 460.dp
+@@ -97,18 +75,8 @@ fun WispScreen(
+                             verticalArrangement = Arrangement.spacedBy(if (dense) 5.dp else 9.dp),
+                         ) {
+                             item("import") {
+-                                Row(Modifier.fillMaxWidth().padding(bottom = if (dense) 2.dp else 5.dp),
+-                                    horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+-                                    GraphButton(stringResource(R.string.wisp_paste), Modifier.weight(1f),
+-                                        R.drawable.ic_graph_plus, hot = true, enabled = !busy) {
+-                                        onAction(MainAction.ImportClipboard)
+-                                    }
+-                                    IconButton(onClick = { onAction(MainAction.ImportQRcode) }, enabled = !busy,
+-                                        modifier = Modifier.size(48.dp).relief(g, RoundedCornerShape(16.dp), small = true)) {
+-                                        Icon(painterResource(R.drawable.ic_graph_scan), stringResource(R.string.wisp_scan),
+-                                            tint = if (busy) g.mute else g.text)
+-                                    }
+-                                }
++                                GraphButton(stringResource(R.string.tv_pair), Modifier.fillMaxWidth(),
++                                    R.drawable.ic_graph_scan, hot = true, enabled = !busy) { navigate("pair") }
+                             }
+                             item("manage") {
+                                 GraphTile(R.drawable.ic_graph_sub, stringResource(R.string.wisp_manage),
+@@ -153,6 +121,16 @@ fun WispScreen(
                      "menu" -> Column(Modifier.widthIn(max = 640.dp).fillMaxSize()
                          .verticalScroll(rememberScrollState()).padding(20.dp),
                          verticalArrangement = Arrangement.spacedBy(18.dp)) {
++                        GraphButton(stringResource(R.string.wisp_theme), Modifier.fillMaxWidth(),
++                            R.drawable.ic_graph_palette) { showTheme = true }
 +                        GraphTile(R.drawable.ic_graph_gear, stringResource(R.string.wisp_advanced_options),
 +                            stringResource(R.string.title_vpn_settings) + " · DNS · Xray") {
 +                            onNavigate(MainDestination.Settings)
@@ -1662,7 +2094,7 @@ index a112c35..474f456 100644
                          GraphTile(R.drawable.ic_graph_update, stringResource(R.string.wisp_updates),
                              state.wispUpdateVersion?.let { stringResource(R.string.wisp_update_available_named, it) }
                                  ?: stringResource(R.string.wisp_update_installed, BuildConfig.VERSION_NAME)) {
-@@ -169,14 +166,17 @@ fun WispScreen(
+@@ -169,13 +147,15 @@ fun WispScreen(
                          GraphButton(stringResource(R.string.wisp_credits), Modifier.fillMaxWidth()) {
                              onNavigate(MainDestination.About)
                          }
@@ -1673,60 +2105,100 @@ index a112c35..474f456 100644
 +                        Text(stringResource(R.string.wisp_version, BuildConfig.VERSION_NAME), color = g.sub)
                      }
                  }
-             }
-         }
+-            }
++        }
 +        val news by mainViewModel.news.collectAsStateWithLifecycle()
 +        if (news != null) GraphDialog(stringResource(R.string.wisp_news), mainViewModel::dismissNews) {
 +            Text(stringResource(R.string.wisp_version, BuildConfig.VERSION_NAME), color = g.ink)
 +            Text(stringResource(R.string.wisp_changes), color = g.text)
 +            GraphButton(stringResource(R.string.graph_done), Modifier.fillMaxWidth(), onClick = mainViewModel::dismissNews)
-+        }
+         }
          if (showTheme) GraphPalette({ showTheme = false }, onAction)
          deleteTarget?.let { target ->
-             val dismiss = { deleteTarget = null }
-@@ -206,8 +206,6 @@ fun WispScreen(
+@@ -206,61 +186,13 @@ fun WispScreen(
      }
  }
  
 -internal fun nextWispVersionTap(current: Int): Int = (current.coerceIn(0, 2) + 1) % 3
 -
- @Composable
- private fun GraphHome(state: MainUiState, directory: WispDirectory, busy: Boolean,
-     action: (MainAction) -> Unit, open: (MainDestination) -> Unit, servers: () -> Unit,
-@@ -233,11 +231,29 @@ private fun GraphHome(state: MainUiState, directory: WispDirectory, busy: Boolea
-                 GraphTile(R.drawable.ic_graph_place, name,
-                     selected?.typeDescription?.takeIf { it.isNotBlank() } ?: stringResource(R.string.wisp_selected_server),
-                     selected = true, onClick = servers)
+-@Composable
+-private fun GraphHome(state: MainUiState, directory: WispDirectory, busy: Boolean,
+-    action: (MainAction) -> Unit, open: (MainDestination) -> Unit, servers: () -> Unit,
+-    format: (MainStatus) -> String) {
+-    val g = LocalGraph.current
+-    val selected = state.selectedGuid?.let { directory.byId[it] }
+-    val hasServer = selected != null && !directory.failed
+-    val name = selected?.remarks?.takeIf { it.isNotBlank() } ?: stringResource(
+-        if (selected == null) R.string.wisp_choose_server else R.string.wisp_unnamed_server)
+-    BoxWithConstraints(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
+-        // Only viewport dimensions affect the origin, never status, test output or update banners.
+-        val diameter = minOf(maxWidth * .8f, (maxHeight - 190.dp).coerceAtLeast(185.dp), 348.dp)
+-        val top = ((maxHeight - diameter - 177.dp) / 2f).coerceAtLeast(5.dp)
+-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, bottom = 12.dp),
+-            horizontalAlignment = Alignment.CenterHorizontally) {
+-            WispConnectControl(state.isRunning, state.sessionStartMs, state.isRunning || !busy,
+-                chooseServer = !state.isRunning && !hasServer, diameter = diameter) {
+-                if (!state.isRunning && !hasServer) servers() else action(MainAction.ToggleService)
+-            }
+-            Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp),
+-                horizontalAlignment = Alignment.CenterHorizontally,
+-                verticalArrangement = Arrangement.spacedBy(15.dp)) {
+-                GraphTile(R.drawable.ic_graph_place, name,
+-                    selected?.typeDescription?.takeIf { it.isNotBlank() } ?: stringResource(R.string.wisp_selected_server),
+-                    selected = true, onClick = servers)
 -                GraphButton(stringResource(R.string.wisp_test), Modifier.fillMaxWidth(),
-+                val result = (state.status as? MainStatus.ConnectionTest)?.result
-+                val failed = result != null && result.delayMillis < 0
-+                val testTitle = when {
-+                    state.isTesting -> stringResource(R.string.connection_test_testing)
-+                    failed -> stringResource(R.string.wisp_retry_test)
-+                    result != null -> stringResource(R.string.connection_test_available,
-+                        stringResource(R.string.server_test_delay_value, result.delayMillis))
-+                    else -> stringResource(R.string.wisp_test)
-+                }
-+                GraphButton(testTitle, Modifier.fillMaxWidth(),
-                     R.drawable.ic_graph_pulse, enabled = state.isRunning && !state.isTesting) {
-                     action(MainAction.TestCurrentServer)
-                 }
+-                    R.drawable.ic_graph_pulse, enabled = state.isRunning && !state.isTesting) {
+-                    action(MainAction.TestCurrentServer)
+-                }
 -                if (state.status != MainStatus.Disconnected && state.status != MainStatus.Connected) {
-+                if (failed) {
-+                    Text(stringResource(R.string.wisp_unconfirmed), color = if (g.dark) Color(0xFFFFC67D)
-+                        else Color(0xFF8E4900), textAlign = TextAlign.Center)
-+                    if (!result?.errorMessage.isNullOrBlank()) {
-+                        androidx.compose.foundation.text.selection.SelectionContainer {
-+                            Text(result?.errorMessage.orEmpty(), color = g.sub, fontSize = 13.sp)
-+                        }
-+                    }
-+                } else if ((result != null && (result.ipAddress != null || result.country != null)) ||
-+                    state.status is MainStatus.TestProgress) {
-                     Text(format(state.status), color = g.sub, textAlign = TextAlign.Center, fontSize = 14.sp)
-                 }
-                 if (!hasServer && !busy && directory.sections.isEmpty() && !directory.failed) {
+-                    Text(format(state.status), color = g.sub, textAlign = TextAlign.Center, fontSize = 14.sp)
+-                }
+-                if (!hasServer && !busy && directory.sections.isEmpty() && !directory.failed) {
+-                    Text(stringResource(R.string.wisp_empty_hint), color = g.sub, textAlign = TextAlign.Center)
+-                }
+-                state.wispUpdateVersion?.let { version ->
+-                    GraphTile(R.drawable.ic_graph_update, stringResource(R.string.wisp_updates),
+-                        stringResource(R.string.wisp_update_available_named, version)) {
+-                        open(MainDestination.CheckUpdate)
+-                    }
+-                }
+-            }
+-        }
+-    }
+-}
+-
+ @Composable
+-private fun GraphTile(@DrawableRes icon: Int, title: String, subtitle: String, selected: Boolean = false,
++internal fun GraphTile(@DrawableRes icon: Int, title: String, subtitle: String, selected: Boolean = false,
+     compact: Boolean = false, onClick: () -> Unit) {
+     val g = LocalGraph.current
+     val shape = RoundedCornerShape(20.dp)
+     Row(Modifier.fillMaxWidth().relief(g, shape, inset = selected).clip(shape)
+-        .clickable(role = Role.Button, onClick = onClick)
++        .tvFocus().clickable(role = Role.Button, onClick = onClick)
+         .padding(horizontal = if (compact) 12.dp else 15.dp, vertical = if (compact) 9.dp else 13.dp),
+         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+         Box(Modifier.size(if (compact) 35.dp else 41.dp).relief(g, CircleShape, small = true, hot = selected),
+@@ -317,7 +249,7 @@ private fun WispServerCard(server: ServerRowUiModel, selected: Boolean, dense: B
+     val shape = RoundedCornerShape(19.dp)
+     Row(Modifier.fillMaxWidth().relief(g, shape, inset = selected).clip(shape),
+         verticalAlignment = Alignment.CenterVertically) {
+-        Row(Modifier.weight(1f).selectable(selected, enabled = enabled, role = Role.RadioButton,
++        Row(Modifier.weight(1f).tvFocus().selectable(selected, enabled = enabled, role = Role.RadioButton,
+             onClick = onSelect).padding(start = 15.dp, end = 3.dp, top = pad, bottom = pad),
+             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+             Box(Modifier.size(26.dp).relief(g, CircleShape, inset = !selected, small = true, hot = selected),
+@@ -326,7 +258,7 @@ private fun WispServerCard(server: ServerRowUiModel, selected: Boolean, dense: B
+             }
+             GraphLabel(name, listOfNotNull(server.typeDescription, delay).joinToString("  ·  "), Modifier.weight(1f))
+         }
+-        IconButton(onClick = onDelete, enabled = enabled) {
++        IconButton(modifier = Modifier.tvFocus(), onClick = onDelete, enabled = enabled) {
+             Icon(painterResource(R.drawable.ic_graph_trash),
+                 stringResource(R.string.wisp_delete_named_server, name), Modifier.size(19.dp), tint = g.sub)
+         }
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
-index ce4749e..333771f 100644
+index ce4749e..2cc99ac 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
 +++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/WispVisuals.kt
 @@ -14,6 +14,8 @@ import androidx.compose.runtime.*
@@ -1809,6 +2281,7 @@ index ce4749e..333771f 100644
                  .clip(CircleShape).background(g.panel)
 -                .background(Brush.linearGradient(listOf(a.bright, a.base, a.deep)), alpha = phase)
 -                .border(1.dp, Color.White.copy(alpha = .1f + .25f * phase), CircleShape)
+-                .semantics { stateDescription = status }
 +                .drawBehind {
 +                    val w = size.width
 +                    drawRect(Brush.linearGradient(0f to a.bright, .5f to a.base, .94f to a.deep,
@@ -1822,7 +2295,7 @@ index ce4749e..333771f 100644
 +                    offset = DpOffset((-2).dp, (-4).dp)))
 +                .innerShadow(CircleShape, Shadow(radius = 2.dp, color = Color(0x3BFFFFFF),
 +                    offset = DpOffset(0.dp, (-1).dp)))
-                 .semantics { stateDescription = status }
++                .tvFocus(CircleShape).semantics { stateDescription = status }
                  .clickable(interactionSource = contact, indication = null, enabled = enabled,
                      role = Role.Button) { buzz(); onClick() }
                  .padding(horizontal = 10.dp),
@@ -2809,6 +3282,19 @@ index 0000000..6c05ac2
 +        if (runAttemptCount < 2) Result.retry() else Result.success()
 +    }
 +}
+diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdatePolicy.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdatePolicy.kt
+index 839437f..0086fd0 100644
+--- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdatePolicy.kt
++++ b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/update/WispUpdatePolicy.kt
+@@ -10,7 +10,7 @@ import java.util.Locale
+ 
+ /** Preview has its own package, signing identity and release numbering, independent of legacy Wisp. */
+ object WispUpdatePolicy {
+-    const val MANIFEST_URL = "https://raw.githubusercontent.com/MadStickers/wisp-updates/main/channels/preview.json"
++    const val MANIFEST_URL = "https://raw.githubusercontent.com/MadStickers/wisp-updates/main/channels/tv-preview.json"
+     const val CERT_SHA256 = "c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88"
+     const val MAX_APK_BYTES = 150L * 1024 * 1024
+     const val MAX_MANIFEST_BYTES = 64 * 1024
 diff --git a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt b/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt
 index 9239690..5382457 100644
 --- a/WispVPN/V2rayNG/app/src/main/java/com/v2ray/ang/util/HttpUtil.kt
@@ -3187,6 +3673,23 @@ index 92ffdcd..26c60e5 100644
      <string name="confirm_delete_asset_file">Удалить этот файл ресурсов?</string>
      <string name="confirm_delete_asset_source">Удалить этот источник ресурсов?</string>
      <string name="server_lab_remarks">Название</string>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/tv.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/tv.xml
+new file mode 100644
+index 0000000..0aa1cd9
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/values-ru/tv.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="tv_pair">Подключить телефон</string>
++    <string name="tv_hint">Наведите камеру телефона на QR-код. Нужна одна доверенная домашняя сеть. На время передачи отключите VPN.</string>
++    <string name="tv_seconds">Код действует ещё %1$d с</string>
++    <string name="tv_compare">Сверьте код с телефоном перед импортом.</string>
++    <string name="tv_accept">Импортировать</string>
++    <string name="tv_manual">Ввести ссылку вручную</string>
++    <string name="tv_network">Проверьте подключение к домашней сети и разрешение на доступ к ней. Отключите VPN.</string>
++    <string name="tv_expired">Время истекло. Запросите новый код.</string>
++    <string name="tv_retry">Новый QR-код</string>
++</resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
 index f219fad..2498b6c 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values-ru/wisp_strings.xml
@@ -3378,9 +3881,17 @@ index 2d7f54d..1cd2201 100644
 +    <string name="wisp_skip">略過此版本</string>
  </resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values/strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
-index 3c9c3d5..4c08247 100644
+index 3c9c3d5..6255bbc 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
 +++ b/WispVPN/V2rayNG/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">Wisp VPN Preview</string>
++    <string name="app_name" translatable="false">Wisp TV</string>
+     <string name="app_widget_name">Switch</string>
+     <string name="app_tile_name">Wisp VPN</string>
+     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
 @@ -52,7 +52,7 @@
      <string name="confirm_delete_policy_group">Are you sure you want to delete this policy group?</string>
      <string name="confirm_delete_proxy_chain_member">Are you sure you want to delete this chain member?</string>
@@ -3390,6 +3901,23 @@ index 3c9c3d5..4c08247 100644
      <string name="confirm_delete_asset_file">Are you sure you want to delete this asset file?</string>
      <string name="confirm_delete_asset_source">Are you sure you want to delete this asset source?</string>
      <string name="server_lab_remarks">remarks</string>
+diff --git a/WispVPN/V2rayNG/app/src/main/res/values/tv.xml b/WispVPN/V2rayNG/app/src/main/res/values/tv.xml
+new file mode 100644
+index 0000000..4ecf48c
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/main/res/values/tv.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="tv_pair">Connect a phone</string>
++    <string name="tv_hint">Scan the QR code with your phone camera. Use the same trusted Wi-Fi or LAN. Disable VPN while pairing.</string>
++    <string name="tv_seconds">QR code expires in %1$d s</string>
++    <string name="tv_compare">Compare the code with your phone before importing.</string>
++    <string name="tv_accept">Import</string>
++    <string name="tv_manual">Enter a link manually</string>
++    <string name="tv_network">Connect both devices to the same private network. Check local network permission and disable VPN.</string>
++    <string name="tv_expired">Session expired. Request a new QR code.</string>
++    <string name="tv_retry">New QR code</string>
++</resources>
 diff --git a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml b/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
 index 73af792..65b2ad0 100644
 --- a/WispVPN/V2rayNG/app/src/main/res/values/wisp_strings.xml
@@ -3581,6 +4109,63 @@ index 10f3030..4aab7e2 100644
                  MmkvManager.decodeSubscriptions()
                  MmkvManager.decodeSettingsString("test-initialize")
              }
+diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/TvTransferTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/TvTransferTest.kt
+new file mode 100644
+index 0000000..ebb4aef
+--- /dev/null
++++ b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/TvTransferTest.kt
+@@ -0,0 +1,51 @@
++package com.v2ray.ang.ui.main
++
++import java.net.InetAddress
++import java.net.Socket
++import java.util.concurrent.FutureTask
++import java.util.concurrent.TimeUnit
++import javax.crypto.Cipher
++import javax.crypto.spec.GCMParameterSpec
++import javax.crypto.spec.SecretKeySpec
++import org.junit.jupiter.api.Assertions.*
++import org.junit.jupiter.api.Test
++
++class TvTransferTest {
++    @Test fun onlySingleLinks() {
++        assertTrue(supportedTvLink("https://example.org/a?token=2"))
++        assertTrue(supportedTvLink("hy2://user@example.org"))
++        assertFalse(supportedTvLink("http://example.org"))
++        assertFalse(supportedTvLink("https://example.org/a\nvless://b"))
++        assertFalse(supportedTvLink("file:///data"))
++        assertFalse(supportedTvLink("https://"))
++    }
++
++    @Test fun localTransferIsOneUseAndIgnoresWrongOrigins() {
++        val address = InetAddress.getByName("127.0.0.1")
++        TvTransfer(address, "test".toByteArray()).use { server ->
++            val task = FutureTask<TvOffer?> { server.receive({ true }) {} }
++            Thread(task).apply { isDaemon = true; start() }
++            val key = server.qr.substringAfter('#').chunked(2).map { it.toInt(16).toByte() }.toByteArray()
++            val iv = ByteArray(12)
++            val c = Cipher.getInstance("AES/GCM/NoPadding")
++            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
++            val body = iv + c.doFinal("123456\nhttps://example.org/token".toByteArray())
++            fun post(origin: String, bytes: ByteArray): String {
++                val host = server.origin.removePrefix("http://")
++                return Socket(address, host.substringAfter(':').toInt()).use { socket ->
++                    socket.soTimeout = 3000
++                    socket.getOutputStream().apply {
++                        write("POST /send HTTP/1.1\r\nHost: $host\r\nOrigin: $origin\r\nContent-Type: application/octet-stream\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray() + bytes)
++                    }
++                    socket.getInputStream().bufferedReader().readText()
++                }
++            }
++            assertTrue(runCatching { post("https://example.org", body) }.getOrDefault("").isEmpty())
++            assertTrue(post(server.origin, body + byteArrayOf(0)).isEmpty())
++            assertTrue(post(server.origin, body).endsWith("OK"))
++            val received = requireNotNull(task.get(3, TimeUnit.SECONDS))
++            assertEquals("123456", received.code)
++            assertEquals("https://example.org/token", received.link)
++        }
++    }
++}
 diff --git a/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt b/WispVPN/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/VpnAppModeTest.kt
 new file mode 100644
 index 0000000..d30dfa9
@@ -3695,24 +4280,111 @@ index 0000000..be0e314
 +    }
 +}
 diff --git a/WispVPN/build-graphite.sh b/WispVPN/build-graphite.sh
-index 743a959..e588fe5 100755
+index 743a959..2474f54 100755
 --- a/WispVPN/build-graphite.sh
 +++ b/WispVPN/build-graphite.sh
-@@ -33,7 +33,7 @@ cp -R libs/. V2rayNG/app/libs/
+@@ -11,6 +11,7 @@ dest="$PWD/graphite-output"
+ work="$(mktemp -d)"
+ trap 'rm -rf -- "$work"' EXIT
+ mkdir -p "$dest"
++bash tv-web/build.sh
+ cp -a AndroidLibXrayLite hev-socks5-tunnel V2rayNG compile-hevtun.sh "$work/"
+ cd "$work"
+ # Keep all three routing datasets byte-identical to the deployed Preview APK.
+@@ -33,26 +34,26 @@ cp -R libs/. V2rayNG/app/libs/
    export PATH="$(go env GOPATH)/bin:$PATH"
    test -s assets/geoip.dat && test -s assets/geosite.dat || { echo "Missing bundled assets" >&2; exit 1; }
    gomobile init
 -  gomobile bind -v -androidapi 24 -target=android -trimpath \
-+  gomobile bind -v -androidapi 24 -target=android/arm64 -trimpath \
++  gomobile bind -v -androidapi 24 -target=android/arm64,android/arm -trimpath \
        -ldflags='-s -w -buildid= -checklinkname=0' ./
    cp libv2ray.aar ../V2rayNG/app/libs/
  )
-@@ -50,7 +50,7 @@ test -n "$apk"
+ cd V2rayNG
+ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+-if ! bash gradlew --no-daemon -PABI_FILTERS=arm64-v8a \
++if ! bash gradlew --no-daemon '-PABI_FILTERS=arm64-v8a;armeabi-v7a' \
+     :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin :app:assemblePlaystoreDebug :app:assemblePlaystoreRelease; then
+   if [[ -d app/build/reports/tests ]]; then cp -R app/build/reports/tests "$dest/"; fi
+   exit 1
+ fi
+ cp -R app/build/reports/tests "$dest/"
+-apk="$(find app/build/outputs/apk/playstore/release -name '*_arm64-v8a.apk' -print -quit)"
++apk="$(find app/build/outputs/apk/playstore/release -name '*_universal.apk' -print -quit)"
+ test -n "$apk"
  tools="$ANDROID_HOME/build-tools/37.0.0"
  "$tools/zipalign" -c -P 16 4 "$apk"
  "$tools/aapt" dump badging "$apk" > "$work/badging"
 -grep -F "package: name='com.wispvpn.preview' versionCode='4000758' versionName='2.3.11-wisp.8'" "$work/badging"
-+grep -F "package: name='com.wispvpn.preview' versionCode='4000765' versionName='2.3.11-wisp.15'" "$work/badging"
++grep -F "package: name='com.wispvpn.tv' versionCode='4000001' versionName='1.0.0-tv.1'" "$work/badging"
  for lib in libgojni.so libhevsockstun.so libhev-socks5-tunnel.so; do
-   unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
+-  unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
++  for abi in arm64-v8a armeabi-v7a; do unzip -Z1 "$apk" "lib/$abi/$lib"; done
  done
+ for db in geoip.dat geosite.dat geoip-only-cn-private.dat; do
+   unzip -p "$apk" "assets/$db" | cmp - "$work/AndroidLibXrayLite/assets/$db"
+diff --git a/WispVPN/compile-hevtun.sh b/WispVPN/compile-hevtun.sh
+index a6793ea..ce64a05 100755
+--- a/WispVPN/compile-hevtun.sh
++++ b/WispVPN/compile-hevtun.sh
+@@ -16,7 +16,7 @@ clear_tmp () {
+ }
+ trap 'echo -e "Aborted, error $? in command: $BASH_COMMAND"; trap ERR; clear_tmp; exit 1' ERR INT
+ 
+-ABIS="armeabi-v7a arm64-v8a x86 x86_64"
++ABIS="armeabi-v7a arm64-v8a"
+ 
+ mkdir -p "$TMPDIR/jni"
+ pushd "$TMPDIR"
+diff --git a/WispVPN/tv-web/build.sh b/WispVPN/tv-web/build.sh
+new file mode 100644
+index 0000000..b717413
+--- /dev/null
++++ b/WispVPN/tv-web/build.sh
+@@ -0,0 +1,6 @@
++set -euo pipefail
++cd "$(dirname "$0")"
++npm install --no-audit --no-fund --ignore-scripts --no-save @noble/ciphers@1.3.0 esbuild@0.25.12
++./node_modules/.bin/esbuild send.js --bundle --minify --target=es2020 --outfile=bundle.js
++node -e 'const fs=require("fs");fs.writeFileSync("../V2rayNG/app/src/main/assets/wisp-pair.html",fs.readFileSync("index.html","utf8").replace("/*BUNDLE*/",()=>fs.readFileSync("bundle.js","utf8")))'
++cp node_modules/@noble/ciphers/LICENSE ../V2rayNG/app/src/main/assets/wisp-ciphers-LICENSE.txt
+diff --git a/WispVPN/tv-web/index.html b/WispVPN/tv-web/index.html
+new file mode 100644
+index 0000000..de13f5e
+--- /dev/null
++++ b/WispVPN/tv-web/index.html
+@@ -0,0 +1,6 @@
++<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Wisp TV</title>
++<style>
++*{box-sizing:border-box}body{margin:0;padding:10vh 6vw;min-height:100vh;background:linear-gradient(145deg,#383f49,#191c22);color:#f4f7ff;font:16px system-ui}main{max-width:425px;margin:auto}b{color:#53efdc;letter-spacing:3px}h1{font-size:29px;letter-spacing:-1px;margin:48px 0 12px}p{line-height:1.5;color:#c9d1df}input,button{width:100%;border:0;font:inherit;border-radius:19px;padding:19px;margin:12px 0}input{background:#242932;color:white;box-shadow:inset 5px 6px 12px #13161b,inset -3px -3px 8px #414753}button{color:#102529;background:linear-gradient(135deg,#68fcea,#0bc4b0);font-weight:700;box-shadow:0 4px #007e74,4px 10px 16px #13171d}button:disabled{opacity:.6}small{display:block;margin-top:18px;color:#bfc7d6}output{font:700 38px monospace;letter-spacing:5px;color:#64f8e4}*:focus-visible{outline:2px solid #5ef4dd;outline-offset:4px}
++</style><main><b>∿ WISP TV</b><h1 id="title">На телевизор</h1><p id="hint">Вставьте HTTPS-ссылку подписки или один ключ. Подтвердите импорт на телевизоре.</p>
++<div id="entry"><input type="password" id="link" aria-label="Ссылка или ключ" placeholder="Ссылка или ключ" autocomplete="off" spellcheck="false" maxlength="8192"><button id="send">Передать на телевизор</button><small>Только для доверенной домашней сети. Сверьте код на обоих экранах.</small></div><output id="result"></output></main>
++<script>/*BUNDLE*/</script></html>
+diff --git a/WispVPN/tv-web/send.js b/WispVPN/tv-web/send.js
+new file mode 100644
+index 0000000..3993ad7
+--- /dev/null
++++ b/WispVPN/tv-web/send.js
+@@ -0,0 +1,22 @@
++import {gcm} from '@noble/ciphers/aes';
++const el=id=>document.getElementById(id), fragment=location.hash.slice(1), btn=el('send');
++history.replaceState(null,'','/');
++if(!/^[a-f0-9]{64}$/.test(fragment)){btn.disabled=true;el('hint').textContent='Повторно отсканируйте QR-код.'}
++btn.onclick=async()=>{
++ const link=el('link').value.trim();
++ if(!/^(https|vless|hysteria2|hy2|trojan|ss|vmess):\/\/\S+$/.test(link)){
++ el('hint').textContent='Нужна исходная ссылка или ключ. Проверьте формат.';return}
++ btn.disabled=true;
++ try{
++ const key=Uint8Array.from(fragment.match(/../g),v=>parseInt(v,16));
++ const iv=crypto.getRandomValues(new Uint8Array(12));
++ const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
++ const encrypted=gcm(key,iv).encrypt(new TextEncoder().encode(code+'\n'+link));
++ key.fill(0);
++ const res=await fetch('/send',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new Blob([iv,encrypted]),redirect:'error',credentials:'omit'});
++ if(!res.ok||await res.text()!=='OK')throw Error();
++ el('link').value='';el('entry').hidden=true;el('title').textContent='Сверьте код';
++ el('hint').textContent='Если на телевизоре тот же код, подтвердите импорт пультом.';
++ el('result').textContent=code;
++ } catch {el('hint').textContent='Проверьте ссылку и сеть или откройте новый QR-код.';btn.disabled=false}
++};
