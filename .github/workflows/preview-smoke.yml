@@ -14,7 +14,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 52542681383
+          run-id: 52679718304
           name: Wisp-TV-1-unsigned
       - name: Verify TV package and prepare disposable emulator signature
         shell: bash
@@ -42,7 +42,11 @@ jobs:
               done
           done
           "$tools/aapt" dump badging "$apk" >badging.txt
-          grep -F "package: name='com.wispvpn.tv' versionCode='4000002' versionName='1.0.0-tv.2'" badging.txt
+          grep -F "package: name='com.wispvpn.tv' versionCode='4000003' versionName='1.0.0-tv.3'" badging.txt
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > manifest.dump
+          grep -F "android:banner" manifest.dump
+          "$tools/aapt2" dump resources "$apk" > resources.dump
+          grep -A 2 "drawable/ic_wisp_banner" resources.dump
           sha256sum "$apk" > SHA256SUMS
           SIGN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           # Both emulator-only copies use the same disposable identity.
