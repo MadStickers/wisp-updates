@@ -1,0 +1,68 @@
+name: Publish verified Wisp TV 1.0.0-tv.3
+on:
+  push:
+    branches: ['build/tv-graphite-1']
+    paths: ['.github/workflows/ship-tv3.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-wisp-tv
+jobs:
+  release:
+    if: github.repository == 'MadStickers/wisp-updates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TAG: tv-v1.0.0-tv.3
+      BUILD: e3e3c6ae3b1f9e8439dec357f7ac7c3b759fe867
+      HASH: e0ad29e6f38097fe705c72cfc29f86cb8c2a237f714cafc61829db8e413b482f
+      APK: Wisp-TV-3.apk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52680694907
+          name: Wisp-TV-1-arm
+      - name: Reproduce signed APK and corresponding TV source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object android/graphite.patch)" = ba3b3476b107b9b730b88a0573e7e216a671a8ee
+          curl -fsSL --retry 3 https://github.com/MadStickers/wisp-updates/releases/download/preview-v2.3.11-wisp.8/WispVPN_Preview_2.3.11-wisp.8_source.zip -o base.zip
+          echo '13278dba1df5c900cc677c1503982809f02f487e48ea04a4ccf4acf14b9db9ee  base.zip' | sha256sum -c -
+          unzip -q base.zip
+          git apply --whitespace=nowarn android/graphite.patch
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=WispVPN/ota-channel/tools python3 - <<'PY'
+          from pathlib import Path
+          import base64,zlib,wisp_delta,os
+          d=zlib.decompress(base64.b64decode(Path('release-tv/tv3.b64').read_bytes()))
+          Path(os.environ['APK']).write_bytes(wisp_delta.apply(Path('Wisp-Preview-unsigned.apk').read_bytes(),d))
+          PY
+          echo "$HASH  $APK" | sha256sum -c -
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$APK" > signature
+          grep -F 'Signer #1 certificate SHA-256 digest: c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88' signature
+          "$tools/aapt" dump badging "$APK" > badging
+          grep -F "package: name='com.wispvpn.tv' versionCode='4000003' versionName='1.0.0-tv.3'" badging
+          grep -F "sdkVersion:'24'" badging
+          mkdir -p WispVPN/verification
+          cp .github/workflows/{build-graphite,preview-smoke}.yml WispVPN/verification/
+          rm -f WispVPN/{BUILD-VALIDATION.json,APK-SHA256.txt,SOURCE-REVISION.txt,START-HERE-RU.md}
+          echo "$BUILD" > WispVPN/SOURCE-REVISION.txt
+          echo "$HASH  $APK" > WispVPN/APK-SHA256.txt
+          zip -qr Wisp-TV-3-source.zip WispVPN
+      - name: Publish only TV prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$BUILD" --prerelease --latest=false --title 'Wisp TV 1.0.0-tv.3 · Graphite' --notes 'Новая плитка Wisp TV в стиле мобильной версии. Обновление для Android TV и Google TV на ARM64 и ARMv7. Установите APK поверх предыдущей версии.' "$APK" Wisp-TV-3-source.zip
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[]|[.name,.size,.digest]' 
+      - name: Check unauthenticated download
+        run: |
+          curl --retry 4 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          echo "$HASH  public.apk" | sha256sum -c -
