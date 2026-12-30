@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$BUILD" --prerelease --latest=false --title 'Wisp TV 1.0.0-tv.3 · Graphite' --notes 'Новая плитка Wisp TV в стиле мобильной версии. Обновление для Android TV и Google TV на ARM64 и ARMv7. Установите APK поверх предыдущей версии.' "$APK" Wisp-TV-3-source.zip
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Wisp TV 1.0.0-tv.3 · Graphite' --notes 'Новая плитка Wisp TV в стиле мобильной версии. Обновление для Android TV и Google TV на ARM64 и ARMv7. Установите APK поверх предыдущей версии.' "$APK" Wisp-TV-3-source.zip
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[]|[.name,.size,.digest]' 
       - name: Check unauthenticated download
