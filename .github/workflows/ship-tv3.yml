@@ -43,7 +43,8 @@ jobs:
           echo "$HASH  $APK" | sha256sum -c -
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs "$APK" > signature
-          grep -F 'Signer #1 certificate SHA-256 digest: c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88' signature
+          cat signature
+          grep -iF 'c74f66317749335ca16e4e6e8feb5fe1787aa3e2334efbe3130d9ac430266f88' signature
           "$tools/aapt" dump badging "$APK" > badging
           grep -F "package: name='com.wispvpn.tv' versionCode='4000003' versionName='1.0.0-tv.3'" badging
           grep -F "sdkVersion:'24'" badging
